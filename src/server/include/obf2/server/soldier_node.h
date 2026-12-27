@@ -67,6 +67,7 @@ void solveSoldierImpulse(BodyState& body);
 struct TerrainSample {
   float height = 0.0f;
   Vec3f normal{0.0f, 1.0f, 0.0f};
+  int material = -1;  // the cell's (`getMaterialFromGrid`), −1 when not known
 };
 void soldierVsTerrain(BodyState& body, float yaw,
                       const std::function<TerrainSample(const Vec3f&)>& terrainAt);

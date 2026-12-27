@@ -34,6 +34,11 @@ struct HeightmapInfo {
   Vec3f scale{2.0f, 1.0f, 2.0f};  // world units per node / per unit of height
   int bitResolution = 16;
   std::string dataPath;
+  // `heightmap.setMaterialScale` and `heightmap.loadMaterialData` (Heightdata.con):
+  // the terrain's material map, one byte a cell times the scale squared
+  // (`Heightmap::loadMaterialData`, Linux 0x6fc1c0).
+  int materialScale = 1;
+  std::string materialPath;
   int clusterX = 0;
   int clusterY = 0;
 };
@@ -276,6 +281,9 @@ struct Level {
 
   // Heights in world units, size*size of them, rows running north to south.
   std::vector<float> heights;
+  // The material map (`HeightmapPrimary.mat`), as the file has it; empty when
+  // the level names none.
+  std::vector<std::uint8_t> materials;
 
   // The spawn screen's camera — set by the level itself in Init.con:
   //
@@ -373,7 +381,14 @@ struct Level {
   struct GroundContact {
     float height = 0.0f;
     Vec3f normal{0.0f, 1.0f, 0.0f};
+    // The cell's material (`getMaterialInWorldCoords`, PE 0x6a9070 →
+    // `getMaterialFromGrid`): the coordinate truncated toward zero, not floored as
+    // the heights are; the map's byte at scale·gz·scale·size + scale·gx. −1 with
+    // no map, or outside it (the engine answers 0 there).
+    int material = -1;
   };
+  // The material alone, as `getMaterialInWorldCoords` takes it.
+  int materialAt(const Vec3f& position) const;
   GroundContact groundContactAt(const Vec3f& position) const;
 
   // A segment cast at the terrain, the engine's way —
