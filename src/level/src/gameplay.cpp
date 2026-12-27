@@ -32,6 +32,9 @@ struct TemplateInfo {
   float spawnPreventionDelay = 0.0f;
   float minSpawnHeight = -1.0f;
   std::map<int, std::string> templateByTeam;
+  std::vector<std::string> children;  // addTemplate, in order
+  std::array<float, 2> hoistMinMax{0.2f, 0.9f};
+  std::array<std::string, 3> flagTemplateTeam;
 };
 
 class Builder {
@@ -89,6 +92,13 @@ class Builder {
         }
       } else if (method == "teamonvehicle") {
         info.teamOnVehicle = command.argInt(0).value_or(info.teamOnVehicle);
+      } else if (method == "addtemplate") {
+        info.children.emplace_back(command.argStr(0));
+      } else if (method == "hoistminmax") {
+        if (const auto range = command.argVec2(0)) info.hoistMinMax = *range;
+      } else if (method == "flagtemplateteam0" || method == "flagtemplateteam1" ||
+                 method == "flagtemplateteam2") {
+        info.flagTemplateTeam[method.back() - '0'] = std::string(command.argStr(0));
       } else if (method == "setobjecttemplate") {
         // setObjectTemplate <team> <vehicle template>
         const auto team = command.argInt(0);
@@ -156,6 +166,9 @@ class Builder {
         point.areaValueTeam1 = info.areaValueTeam1;
         point.areaValueTeam2 = info.areaValueTeam2;
         point.enemyTicketLossWhenCaptured = info.enemyTicketLossWhenCaptured;
+        point.children = info.children;
+        point.hoistMinMax = info.hoistMinMax;
+        point.flagTemplateTeam = info.flagTemplateTeam;
         out.controlPoints.push_back(std::move(point));
       } else if (info.className == "SpawnPoint") {
         SpawnPoint spawn;

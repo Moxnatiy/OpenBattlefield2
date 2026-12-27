@@ -311,6 +311,11 @@ struct Level {
   // Mec, US, Neutral, and the set of team names across all 22 levels is exactly
   // CH, EU, MEC, US. Index 0 is the neutral side.
   std::string teamNames[3];
+  // `gameLogic.setTeamFlag <team> <template>` (the level's Init.con: Karkand's 0
+  // `flag_neutral`, 1 `flag_mec`, 2 `flag_us`): the flag a control point hoists for
+  // a team when its own template names none (`ControlPoint::addFlags`, OpenBF2
+  // ControlPoint.cpp; `GameLogic::getTeamFlag`).
+  std::string teamFlags[3];
 
   // The seven kits of each side, in the order the spawn screen shows them. The
   // level names them itself:

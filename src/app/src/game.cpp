@@ -1163,6 +1163,22 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
               remote->poseCamera[static_cast<std::size_t>(pose)] = obf2::Vec3f{at->x, at->y, at->z};
             }
           }
+          // His sprint's constants (`SprintState::setConstants`, Linux 0x43e0e0):
+          // the soldier template's `SprintDissipationTime`, `SprintRecoverTime`,
+          // `SprintLimit` and `SprintLossAtJump` — a heavy kit's 8/20/0.05/0.2
+          // against a light one's 10/17/0.05/0.15 (`*_soldier.tweak`). With the light
+          // kit's taken for every soldier, a heavy one sprinted two seconds past
+          // the server and was corrected each time his stamina ran out.
+          if (const auto* soldier = remote->registry.find(*ownTemplate)) {
+            auto& sprint = remote->sprint;
+            sprint.dissipationTime = soldier->number("sprintdissipationtime").value_or(sprint.dissipationTime);
+            sprint.recoverTime = soldier->number("sprintrecovertime").value_or(sprint.recoverTime);
+            sprint.limit = soldier->number("sprintlimit").value_or(sprint.limit);
+            sprint.lossAtJump = soldier->number("sprintlossatjump").value_or(sprint.lossAtJump);
+            std::printf("  sprint of %s: dissipation %.1f s, recovery %.1f s, limit %.2f, jump %.2f\n",
+                        ownTemplate->c_str(), sprint.dissipationTime, sprint.recoverTime,
+                        sprint.limit, sprint.lossAtJump);
+          }
           remote->poseCameraKnown = true;
         }
         // Seated, the seat's camera (WorldView::occupiedCamera) is the frame's.

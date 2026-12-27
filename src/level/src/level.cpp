@@ -95,6 +95,12 @@ class LevelBuilder {
       if (team >= 0 && team <= 2) level_.teamNames[team] = std::string(command.argStr(1));
       return;
     }
+    //   gameLogic.setTeamFlag 0 "flag_neutral"
+    if (path == "gamelogic.setteamflag") {
+      const int team = command.argInt(0).value_or(-1);
+      if (team >= 0 && team <= 2) level_.teamFlags[team] = std::string(command.argStr(1));
+      return;
+    }
     //   gameLogic.setKit 2 0 "US_Specops" "us_light_soldier"
     if (path == "gamelogic.setkit") {
       const int team = command.argInt(0).value_or(-1);

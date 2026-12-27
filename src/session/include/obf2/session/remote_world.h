@@ -890,6 +890,40 @@ struct RemoteWorld {
   // Networked ids decided to have nothing to add, so they are not asked again.
   std::set<std::uint16_t> noMovableCollision;
 
+  // The template a server object is, by its number — or nothing when ours cannot
+  // say. Two rules over `templateNumbers`:
+  //   * the level's own templates are numbered after the mod's
+  //     (obf2/game/template_numbers.h) and ours only to the mod's end. Counted
+  //     past it, ours named Karkand's control points (5720..5723)
+  //     `p_a10_fuselage` and `p_a10_hullpart`: a wreck was drawn, and collided,
+  //     where the flag stands. The control points we know by place mark where the
+  //     level's numbers begin; no number from there on is named;
+  //   * a control point is its template's first child — Karkand's `addTemplate
+  //     flagpole` (`GamePlayObjects.con`); the point itself has no geometry. Only
+  //     the first is taken (each point of Karkand's has one).
+  const std::string* objectTemplateName(std::uint16_t id) const {
+    const auto& objects = world.objects();
+    const auto object = objects.find(id);
+    if (object == objects.end() || object->second.templateId == 0) return nullptr;
+    if (const auto point = world.controlPoints().find(id); point != world.controlPoints().end()) {
+      for (const auto& level : levelControlPoints) {
+        if (level.id == point->second.levelId && !level.children.empty()) {
+          return &level.children.front();
+        }
+      }
+      return nullptr;
+    }
+    std::uint32_t levelFrom = UINT32_MAX;
+    for (const auto& [pointId, point] : world.controlPoints()) {
+      if (const auto created = objects.find(pointId);
+          created != objects.end() && created->second.templateId != 0) {
+        levelFrom = std::min(levelFrom, created->second.templateId);
+      }
+    }
+    if (object->second.templateId >= levelFrom) return nullptr;
+    return templateNumbers.nameOf(object->second.templateId);
+  }
+
   void syncMovableCollision() {
     if (collision == nullptr || collisionLibrary == nullptr) return;
     const auto& objects = world.objects();
@@ -906,6 +940,15 @@ struct RemoteWorld {
     }
     for (auto it = noMovableCollision.begin(); it != noMovableCollision.end();) {
       it = objects.count(*it) == 0 ? noMovableCollision.erase(it) : std::next(it);
+    }
+    // The control points first: the event loop marks them after this runs, and a
+    // point not yet marked would be named by our numbers (`objectTemplateName`).
+    for (const auto& [id, object] : objects) {
+      if (object.templateId != 0 && object.hasCreationPosition &&
+          world.controlPoints().count(id) == 0 && movableCollision.count(id) == 0 &&
+          noMovableCollision.count(id) == 0) {
+        markIfControlPoint(id, object.createdAt);
+      }
     }
     for (const auto& [id, object] : objects) {
       if (object.templateId == 0 || noMovableCollision.count(id) != 0) continue;
@@ -942,8 +985,8 @@ struct RemoteWorld {
         }
         continue;
       }
-      const std::string* name = templateNumbers.nameOf(object.templateId);
-      if (name == nullptr) continue;  // the numbers may not be built yet
+      const std::string* name = objectTemplateName(id);
+      if (name == nullptr) continue;  // not built yet, or a number ours cannot name
       // A placed static the server networks (a destructible fence) is in the grid
       // already, from the level's placement.
       const KnownObject* placed = nearestKnown(known, object.createdAt);
@@ -1743,13 +1786,15 @@ struct RemoteWorld {
     if (ours.number != static_cast<std::uint32_t>(counter)) return;
     const obf2::Vec3f pivot = ours.body.position + obf2::Vec3f{0.0f, physics.pivotHeight, 0.0f};
     std::printf("  ours  %d: pos %.4f %.4f %.4f vel %.4f %.4f %.4f acc %.4f %.4f %.4f fric %.4f "
-                "%.4f %.4f lin %.4f %.4f %.4f ground %d pose %d/%d (off %.4f %.4f %.4f)\n",
+                "%.4f %.4f lin %.4f %.4f %.4f ground %d pose %d/%d sprint %d stamina %.3f "
+                "(off %.4f %.4f %.4f)\n",
                 counter, pivot.x, pivot.y, pivot.z, ours.body.velocity.x, ours.body.velocity.y,
                 ours.body.velocity.z, ours.body.acceleration.x, ours.body.acceleration.y,
                 ours.body.acceleration.z, ours.body.friction.x, ours.body.friction.y,
                 ours.body.friction.z, ours.body.linearSpeed.x, ours.body.linearSpeed.y,
                 ours.body.linearSpeed.z, ours.body.onGround ? 1 : 0, ours.body.pose,
-                ours.body.requestedPose, pivot.x - s.position->x,
+                ours.body.requestedPose, ours.sprint.sprinting ? 1 : 0, ours.sprint.stamina,
+                pivot.x - s.position->x,
                 pivot.y - s.position->y, pivot.z - s.position->z);
   }
 
@@ -2953,6 +2998,10 @@ struct RemoteWorld {
                   swim = {};
                   eyeKnown = false;
                   poseCameraKnown = false;
+                  // A new soldier is a new `SprintState` (its constructor, Linux
+                  // 0x43de70: stamina 1, not sprinting); its constants come from
+                  // his template with the pose cameras (`takeSoldierTemplate`).
+                  sprint = {};
                               }
                 ourSoldier = event.enter->object;
                 const auto vehicle = vehicleRootOf(ourSoldier);

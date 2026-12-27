@@ -243,6 +243,12 @@ class WorldView {
   // A template's mesh, built and uploaded once; a `PlayerControlObject` is cut
   // into its moving parts (uploadVehicleParts).
   const gfx::GpuMesh* worldObjectMesh(const std::string& name, float distance = 0.0f);
+  // The control points' flags on their poles (`ControlPoint::addFlags`).
+  void collectFlags(std::vector<gfx::MeshRenderer::DrawItem>& out, const Vec3f& eye);
+  // The highest point of a template's geometry, in its own frame; cached.
+  float templateTop(const std::string& name);
+  std::unordered_map<std::string, float> templateTops_;
+  std::set<std::uint16_t> flagsReported_;
   // The vehicle's geometry seen from inside: the seat's `cockpitSubGeom`, or
   // the authored cockpit (game::authoredCockpitGeometry) when `geometry` < 0.
   const gfx::GpuMesh* cockpitMesh(const std::string& name, int geometry);

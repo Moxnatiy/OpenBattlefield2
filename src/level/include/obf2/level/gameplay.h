@@ -9,6 +9,7 @@
 //
 // So it is the same "template and instance" split as in StaticObjects.con.
 // We read both parts and stitch them together by the template's name.
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
@@ -40,6 +41,19 @@ struct ControlPoint {
 
   // The one-off ticket loss for the enemy at the moment of capture.
   int enemyTicketLossWhenCaptured = 0;
+
+  // `ObjectTemplate.addTemplate` of the point's template, in order: what is
+  // drawn of it — Strike at Karkand's are `flagpole` (`gamemodes/gpm_coop/16/
+  // GamePlayObjects.con`). The point itself has no geometry.
+  std::vector<std::string> children;
+
+  // The flag on the pole (`ControlPoint::addFlags`/`updateFlagPosition`, OpenBF2
+  // ControlPoint.cpp): its height runs from `hoistMinMax.x` to `.y` of the pole's
+  // height with the take-over counter, 0.2/0.9 by default
+  // (`ControlPointTemplate`'s constructor, +0x1fc/+0x200). A team's flag is the
+  // point's own `flagTemplateTeamN`, else the level's `gameLogic.setTeamFlag`.
+  std::array<float, 2> hoistMinMax{0.2f, 0.9f};
+  std::array<std::string, 3> flagTemplateTeam;
 };
 
 // A vehicle spawner bound to a control point.
