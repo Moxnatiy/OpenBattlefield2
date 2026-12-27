@@ -33,6 +33,7 @@ add_library(obf2_app
   src/launch.cpp
   src/hit_direction.cpp
   src/death_camera.cpp
+  src/death_view.cpp
   src/third_person_look.cpp
   src/sound_envelope.cpp
   src/sound_voices.cpp

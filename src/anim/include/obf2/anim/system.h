@@ -184,6 +184,13 @@ class System {
                                          const Random& random = {}) const;
 
   const std::map<std::string, Animation>& animations() const { return animations_; }
+  // The length an animation plays over: `animationManager.length` when the
+  // system set one, else 0 (the file's own). `BoneAnimation::setLength` stores it
+  // with its reciprocal, and the sampler spreads **all** the clip's frames over it
+  // (`updateFrameCache`: `normalised = time * m_invLength`, OpenBF2
+  // BoneAnimation.cpp) — the M4's `1p_m4_tozoom.baf` plays in 0.083 s, not its
+  // file's 0.45. 533 of the game's animation lines set one.
+  float lengthOf(std::string_view path) const;
   const std::map<std::string, Bundle>& bundles() const { return bundles_; }
   // The value holder of the trigger that asks for this bundle, or null. The
   // holder's third number is the speed a movement bundle's clips were animated
