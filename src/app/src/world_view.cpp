@@ -149,7 +149,11 @@ WorldView::Look* WorldView::lookFor(const std::string& soldierName, const std::s
 std::optional<Mat4> WorldView::poseBody(std::uint16_t id, const net::bf2::RemoteObject& object,
                                         DrawnSoldier& drawn, const Mat4& place,
                                         float frameStep) {
-  if (object.ragdollParticles.empty() || object.ragdollExact == 0) {
+  // Our own soldier fallen: no record of his body comes (his ghost stopped when
+  // he became ours), so his ragdoll is ours to run — `enableRagDoll`'s non-client
+  // mode, the one for an object that is not remote.
+  const bool ownFallen = id == remote_->ourSoldier && ownBody_.has_value();
+  if (!ownFallen && (object.ragdollParticles.empty() || object.ragdollExact == 0)) {
     bodies_.erase(id);
     return std::nullopt;
   }
@@ -173,15 +177,16 @@ std::optional<Mat4> WorldView::poseBody(std::uint16_t id, const net::bf2::Remote
       const Mat4 placed = place * local;
       std::copy(std::begin(placed.m), std::end(placed.m), std::begin(bone.m));
     }
-    anim::Ragdoll ragdoll(*ragdollTemplate_, world, object.lastVelocity);
+    anim::Ragdoll ragdoll(*ragdollTemplate_, world,
+                          ownFallen ? remote_->body.velocity : object.lastVelocity);
     // `enableRagDoll`: not the server, and a remote object — the client's mode.
-    ragdoll.setClient(true);
+    ragdoll.setClient(!ownFallen);
     found = bodies_.emplace(id, Body(std::move(ragdoll))).first;
     std::printf("  soldier %u lies down: a ragdoll of %zu particles\n", id,
                 found->second.ragdoll.particles().size());
   }
   Body& body = found->second;
-  if (body.fed != object.ragdollExact) {
+  if (!ownFallen && body.fed != object.ragdollExact) {
     body.ragdoll.readNetwork(object.ragdollParticles);
     body.fed = object.ragdollExact;
     // The watched body, state by state: where the server has its hips (bone 6,
@@ -1297,7 +1302,9 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
     const bool localSeated = localVehicle != 0 && id == remote_->infantryObject;
     // We do not draw ourselves from inside: on foot, nor seated with the
     // cockpit's view.
-    if (id == remote_->ourSoldier && !localVehicle && !options_.showOwnBox) continue;
+    // Fallen, we are no longer inside him: the death views look at his body.
+    const bool ownFallen = id == remote_->ourSoldier && ownBody_.has_value();
+    if (id == remote_->ourSoldier && !localVehicle && !options_.showOwnBox && !ownFallen) continue;
     if (localSeated && insideView) continue;
     // A seat's own object (`NetworkManager::analyseObject`'s ids after the
     // root's) carries no template: the vehicle draws it.
@@ -1312,6 +1319,9 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
     if (id == localVehicle && localVehiclePose) pose = localVehiclePose;
     Vec3f drawAt = pose ? pose->position : object.position;
     if (soldier && pose && !options_.drawPredicted) drawAt = carry(id, object, *pose);
+    // Our own body where our prediction left his feet; the networked position
+    // is the pivot.
+    if (ownFallen) drawAt = *ownBody_ + Vec3f{0.0f, remote_->physics.pivotHeight, 0.0f};
 
     // The measure of smoothness: how the pose was made, and the largest step
     // between two frames for an object that is moving.
@@ -1409,7 +1419,11 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
     Vec3f base = drawAt;
     if (soldier) base.y -= remote_->physics.pivotHeight;
     Mat4 place = translation(base);
-    if (soldier && pose) place = place * rotationY(pose->bodyYaw * 3.14159265f / 180.0f);
+    if (ownFallen) {
+      place = place * rotationY(ownBodyYaw_ * 3.14159265f / 180.0f);
+    } else if (soldier && pose) {
+      place = place * rotationY(pose->bodyYaw * 3.14159265f / 180.0f);
+    }
     // The watched soldier's height as drawn: the pose the track gave, how it was
     // made, and the newest update's vertical velocity — which the extrapolation
     // runs along (`SoldierNetworkable::predict`, Linux 0x5dc278).
@@ -1491,7 +1505,14 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
           drawn = DrawnSoldier{};
           drawn.look = look;
           drawn.key = key;
-          const auto length = [this](const std::string& path) {
+          // A clip's `animationManager.length` when its system gives one
+          // (`anim::System::lengthOf`); a seat's is taken where it plays.
+          const auto length = [this, look](const std::string& path) {
+            for (const anim::System* system : {look->legs, look->weapon}) {
+              if (system != nullptr) {
+                if (const float set = system->lengthOf(path); set > 0.0f) return set;
+              }
+            }
             const mesh::BoneAnimation* clip = clipAt(path);
             return clip != nullptr ? clip->duration() : 0.0f;
           };
@@ -1569,7 +1590,15 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
             // frames and wraps itself, the way the engine does
             // (`BoneAnimation::sample`). Rounding this down to a whole frame is what
             // made a soldier at sixty frames a second look like ten.
-            const float at = playing.time * mesh::kAnimationFramesPerSecond;
+            // A clip given its own length spreads all its frames over it
+            // (`BoneAnimation::updateFrameCache`, `anim::System::lengthOf`).
+            float set = 0.0f;
+            for (const anim::System* system : {look->legs, look->weapon, seatAnimation}) {
+              if (system != nullptr && set <= 0.0f) set = system->lengthOf(playing.path);
+            }
+            const float at = set > 0.0f
+                                 ? playing.time / set * static_cast<float>(clip->frameCount)
+                                 : playing.time * mesh::kAnimationFramesPerSecond;
             stages.push_back(mesh::PoseStage{clip, at, playing.weight});
           }
         };

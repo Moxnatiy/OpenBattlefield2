@@ -170,6 +170,9 @@ class FirstPersonView {
   };
 
   const mesh::BoneAnimation* clipAt(const std::string& path);
+  // The length a clip plays over when the current model's systems set one
+  // (`animationManager.length`), else 0.
+  float playLength(const std::string& path) const;
 
   FileSystem* files_ = nullptr;
   const game::Registry* registry_ = nullptr;

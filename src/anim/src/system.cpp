@@ -278,6 +278,11 @@ bool System::isMovementBundle(std::string_view bundle) const {
   return false;
 }
 
+float System::lengthOf(std::string_view path) const {
+  const auto found = animations_.find(key(path));
+  return found == animations_.end() ? 0.0f : found->second.length;
+}
+
 const ValueHolder* System::holderForBundle(std::string_view bundle) const {
   const std::string wanted = key(bundle);
   for (const auto& [name, trigger] : triggers_) {

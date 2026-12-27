@@ -95,6 +95,14 @@ class WorldView {
   // The camera's LOD factor for this frame (`game::lodFovFactor`), set before
   // `collect`.
   void setLodFovFactor(float factor) { lodFovFactor_ = factor; }
+  // Our own soldier fallen (obf2/app/death_view.h): where his feet were and his
+  // yaw. While set he is drawn like any other soldier, as a ragdoll we run
+  // ourselves — his ghost stopped when he became ours (kind 3) and no record of
+  // his body comes. Nothing: we are inside him, and he is not drawn.
+  void setOwnBody(std::optional<Vec3f> feet, float yaw) {
+    ownBody_ = feet;
+    ownBodyYaw_ = yaw;
+  }
 
   // The camera of the seat we sit in (docs/functions/vehicle-camera-modes.md):
   // its eye, its yaw and pitch in degrees and its field of view. `lookX/Y` is the
@@ -289,6 +297,8 @@ class WorldView {
   };
   std::unordered_map<std::string, WorldLods> worldLods_;
   float lodFovFactor_ = 1.0f;
+  std::optional<Vec3f> ownBody_;
+  float ownBodyYaw_ = 0.0f;
   // The level's sea level, for the flight HUD's altitude.
   float waterHeight_ = -10000.0f;
   std::array<int, 6> lodPicks_{};  // draws per LOD, for `report`

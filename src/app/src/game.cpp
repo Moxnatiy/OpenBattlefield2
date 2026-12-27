@@ -44,6 +44,7 @@
 #include "obf2/app/ammo_hud.h"
 #include "obf2/app/player_hud.h"
 #include "obf2/app/crosshair.h"
+#include "obf2/app/death_view.h"
 #include "obf2/app/first_person.h"
 #include "obf2/app/world_view.h"
 #include "obf2/core/math.h"
@@ -424,6 +425,9 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
   // The look angle lives between frames: the mouse gives only a delta. It is
   // declared here because the console command `openbf2.look` reads it too.
   float yaw = 0.0f;
+  // Between our fall and our next life (obf2/app/death_view.h): the man-down
+  // view, the death camera and the spawn screen's rule. The frame loop keeps it.
+  obf2::app::DeathView deathView;
   // These three are called from the frame loop, so they live at the outer level:
   // a lambda of an inner block would hold references to variables that no longer
   // exist by then (CLAUDE.md, the first of the rakes).
@@ -1172,7 +1176,11 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
           pitch = vehicle->pitch;
           soldierEye = vehicle->camera.eye;
         } else if (const auto drawn = remote->drawnSoldierPosition()) {
-          const obf2::Vec3f offset = remote->eyeKnown ? remote->eyeOffset : remote->poseCamera[0];
+          // Blended between the ticks like the body (`RemoteWorld::drawnEyeOffset`):
+          // the pose's approach moves it once a tick, and drawn as it stands a
+          // crouch stepped 8 cm every tick.
+          const obf2::Vec3f offset =
+              remote->eyeKnown ? remote->drawnEyeOffset() : remote->poseCamera[0];
           soldierEye = obf2::app::soldierEye(*drawn, remote->physics.pivotHeight,
                                              remote->look.bodyYaw, offset);
         }
@@ -1242,6 +1250,44 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
       }
     }
 
+    // Our fall: the man-down view while incapacitated, the death camera once dead
+    // (obf2/app/death_view.h). Without it the frame froze where he fell.
+    std::optional<obf2::app::DeathView::View> deathFrame;
+    if (remote != nullptr && !args.watchSoldier && !args.camera) {
+      obf2::app::DeathView::Input deathInput;
+      deathInput.dt = frameStep;
+      deathInput.spawned = remote->playerSpawned;
+      deathInput.down = remote->incapacitated();
+      if (remoteSoldier && !vehiclePose) {
+        deathInput.eye = camera.eye;
+        deathInput.forward = obf2::normalize(camera.target - camera.eye);
+        deathInput.feet = remote->drawnSoldierPosition();
+        deathInput.bodyYaw = remote->look.bodyYaw;
+      }
+      deathInput.pivotHeight = remote->physics.pivotHeight;
+      // The traced player (`setTracePlayerId`): who killed us, while he is alive.
+      if (remote->tracePlayer) {
+        const auto& players = remote->world.players();
+        const auto& objects = remote->world.objects();
+        if (const auto who = players.find(*remote->tracePlayer);
+            who != players.end() && who->second.alive.value_or(false)) {
+          if (const auto object = objects.find(who->second.object); object != objects.end()) {
+            deathInput.killer = object->second.position;
+          }
+        }
+      }
+      const obf2::level::Level* ground = remote->terrain;
+      deathInput.ground = [ground](float x, float z) {
+        return ground != nullptr ? ground->groundHeightAt(obf2::Vec3f{x, 0.0f, z}) : -1e9f;
+      };
+      deathFrame = deathView.update(deathInput);
+      worldView.setOwnBody(deathFrame ? deathView.body() : std::nullopt, deathView.bodyYaw());
+      if (deathFrame) {
+        eye = deathFrame->eye;
+        lookTarget = deathFrame->target;
+      }
+    }
+
     const float aspect =
         acquired->height == 0
             ? 1.0f
@@ -1285,7 +1331,11 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
     // game — 1.05 is **not measured**. From a vehicle it is the seat camera's
     // (`insideFOV`, or the external camera's `FOV`; vehicle_seats.h), fitted the
     // same way.
-    const bool throughSoldier = soldierFov.has_value() && !args.camera && !args.watchSoldier;
+    // Man down the soldier camera stays (its field of view with it); dead, the
+    // free camera's (`FreeCamera::getActiveFOV`, mode 6: its `defaultFoV` — not
+    // read, the 1.05 below).
+    const bool throughSoldier = soldierFov.has_value() && !args.camera && !args.watchSoldier &&
+                                !deathView.dead();
     const bool throughVehicle = vehicleFov.has_value() && !args.camera && !args.watchSoldier;
     const float fieldOfView =
         throughVehicle ? obf2::app::aspectFieldOfView(*vehicleFov, 1.0f / aspect)
@@ -1323,8 +1373,10 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
     // view). In a left-handed system right is cross(up, forward), so with up = +Z
     // right ends up as +X — exactly as on the level's own minimap.
     // Inside a vehicle the seat's camera rolls with the hull.
+    // Man down, the view rolls as it turns to the sky (`ManDownView`'s up).
     const obf2::Vec3f up =
         args.topDown && !bootMode ? obf2::Vec3f{0.0f, 0.0f, 1.0f}
+        : deathFrame ? deathFrame->up
         : throughVehicle && vehicleUp ? *vehicleUp : obf2::Vec3f{0.0f, 1.0f, 0.0f};
     const obf2::Mat4 view = obf2::lookAt(eye, lookTarget, up);
     lastCommEye = eye;
@@ -1383,7 +1435,10 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
       // (crosshair.h), on the first-person skeleton, through the first-person
       // camera — the same view, its own projection (`RendDX9.dll` 0x1002c35d).
       firstPersonItems.clear();
-      if (remote != nullptr && remote->playerSpawned && remoteSoldier && !args.watchSoldier) {
+      // Not while down: the body is a ragdoll and the camera is no longer the
+      // first-person one (`applyCameraAnimation`'s ragdoll branch).
+      if (remote != nullptr && remote->playerSpawned && remoteSoldier && !args.watchSoldier &&
+          !deathFrame) {
         const auto soldier = remote->world.objects().find(remote->ourSoldier);
         const std::string* soldierName =
             soldier != remote->world.objects().end()
@@ -1563,7 +1618,22 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
         // The map key toggles state 0 <-> 2. In the state table state 2
         // (BF2.exe 0x787008) turns on `MapShow` alone: the rest of the HUD
         // disappears on the big map.
-        hudManager.gameState(spawned ? (hudManager.bigMap() ? 2 : 0) : 1);
+        // Dead with DONE standing, the spawn screen stays shut while the group takes
+        // us; it reopens 5 s after it stops, taking the group back
+        // (`BF2HudManager::update`, obf2/app/death_view.h).
+        bool deadWaiting = false;
+        if (!spawned && remote != nullptr && deathView.dead()) {
+          bool reopen = false;
+          deadWaiting = deathView.keepSpawnScreenShut(hudManager.spawnScreen().requested(),
+                                                      remote->chosenGroupValid(), frameStep,
+                                                      &reopen);
+          if (reopen) {
+            hudManager.spawnScreen().setRequested(false);
+            remote->clearSpawnGroup();
+            std::printf("  spawn screen: reopened, the chosen group no longer takes us\n");
+          }
+        }
+        hudManager.gameState(spawned || deadWaiting ? (hudManager.bigMap() ? 2 : 0) : 1);
         // Tab, held: the scoreboard over whatever the HUD is on, and back to it on
         // release (the game-input handler 0x758770, docs/functions/hud-states.md).
         // `--hud-screen Scoreboard` holds it for a screenshot.
