@@ -249,6 +249,11 @@ class WorldView {
   float templateTop(const std::string& name);
   std::unordered_map<std::string, float> templateTops_;
   std::set<std::uint16_t> flagsReported_;
+  // Engine sounds' starts: which vehicle slots were said, and every start.
+  std::set<std::uint32_t> engineSoundsReported_;
+  int engineRestarts_ = 0;
+  int engineSourcesTaken_ = 0;
+  int engineMotionResets_ = 0;
   // The vehicle's geometry seen from inside: the seat's `cockpitSubGeom`, or
   // the authored cockpit (game::authoredCockpitGeometry) when `geometry` < 0.
   const gfx::GpuMesh* cockpitMesh(const std::string& name, int geometry);
@@ -408,6 +413,7 @@ class WorldView {
   std::optional<Vec3f> displayedTurretAngle(std::uint16_t root, unsigned seat, std::size_t bundle) const;
   std::uint16_t cameraSeat_ = 0;
   int cameraRound_ = -1;
+  int motionRound_ = -1;  // the round the vehicles' motion belongs to
   float cameraLookYaw_ = 0.0f;
   float cameraLookPitch_ = 0.0f;
   // The vehicle camera's view mode, CameraViewMode numbering (Linux
