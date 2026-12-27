@@ -277,6 +277,7 @@ bool FirstPersonView::onAction(std::uint32_t tick, bool fireHeld, bool reloadPre
     return false;
   }
   ammo_.onRound(tick);
+  ++roundsTotal_;
   shift_.onRoundComplete(ammo_.roundsInMag());
   zoom_.onRound();  // `fireComplete`: zoom out after a round, with `zoomOutAfterFire`
   onceMessages_ |= 1u;  // a round: `postFire` (Linux 0x60a7e9)

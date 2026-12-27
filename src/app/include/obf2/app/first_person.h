@@ -123,7 +123,9 @@ class FirstPersonView {
   // press toggles the weapon's zoom (`game::WeaponZoom`).
   bool onAction(std::uint32_t tick, bool fireHeld, bool reloadPressed = false,
                 bool altHeld = false);
-  std::uint32_t roundsFired() const { return fire_.roundsFired(); }
+  // Every round of the session: the fire component's own count starts over with
+  // each weapon taken out (`setWeapon`), so the report read 0 after a respawn.
+  std::uint32_t roundsFired() const { return roundsTotal_; }
   const game::WeaponAmmo& ammo() const { return ammo_; }
   // A new soldier (a respawn): every weapon starts full again.
   void newSoldier() { ammoByKey_.clear(); key_.clear(); }
@@ -210,6 +212,7 @@ class FirstPersonView {
   int fireClipFrames_ = 0;
   std::map<std::string, int> bundleFrames_;
   int reloadClipFrames_ = 0;
+  std::uint32_t roundsTotal_ = 0;
   int shiftClipFrames_ = 0;
   int reloadsStarted_ = 0;
   std::uint32_t lastTick_ = 0;

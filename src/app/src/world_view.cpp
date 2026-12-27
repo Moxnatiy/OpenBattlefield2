@@ -953,7 +953,10 @@ void WorldView::drawVehicle(const gfx::GpuMesh& model, std::uint16_t id, const M
   const auto parts = vehicleParts_.find(&model);
   if (parts == vehicleParts_.end()) return;
   auto& motion = vehicleMotion_[id];
-  if (motion.model != &model || motion.frame != frame - 1) motion = {};
+  if (motion.model != &model || motion.frame != frame - 1) {
+    if (motion.model != nullptr) ++engineMotionResets_;
+    motion = {};
+  }
   const Vec3f position = transformPoint(transform, {});
   const auto& visuals = parts->second;
   const auto forward = visuals.groundSuspension
@@ -1118,6 +1121,7 @@ void WorldView::drawVehicle(const gfx::GpuMesh& model, std::uint16_t id, const M
     // (0x10006ba0: its length is endless, so soundRequeues holds).
     const float priority = soundPriority(voice.is3d, level, voice.distance, distance);
     if (play.stream && play.voice.id() != 0 && !play.voice.held()) {
+      ++engineSourcesTaken_;
       play.voice.reset();
       play.stream.reset();
       play.retry = static_cast<float>(kRequeueTicks) * kSoundTick;
@@ -1134,7 +1138,13 @@ void WorldView::drawVehicle(const gfx::GpuMesh& model, std::uint16_t id, const M
       voices_.attach(claimed, play.stream.get());
       play.voice = std::move(held);
       SDL_ResumeAudioStreamDevice(play.stream.get());
-      std::printf("  vehicle %u engine sound %zu started\n", id, slot);
+      // Once a slot: a looping sample whose source was taken comes back
+      // kRequeueTicks on and takes one again (soundSteals: equal priority, the
+      // later request wins), so far engines trade sources tick after tick.
+      ++engineRestarts_;
+      if (engineSoundsReported_.insert((static_cast<std::uint32_t>(id) << 4) | slot).second) {
+        std::printf("  vehicle %u engine sound %zu started\n", id, slot);
+      }
     }
     auto* stream = play.stream.get();
     const float attenuation = voice.is3d ? voice.distance.gain(distance) : 1.0f;
@@ -1332,7 +1342,14 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
   showDetonations(eye, view, frameStep);
   collectFlags(out, eye);
   const bool tracing = frame >= options_.traceFrom && frame < options_.traceFrom + options_.traceFrames;
-  if (cameraRound_ != remote_->roundResets) vehicleMotion_.clear();
+  // A round reset drops every vehicle's motion. Its own counter: the seat
+  // camera's (`cameraRound_`) moves only while we sit in a vehicle, and compared
+  // with it the motion was cleared on every frame on foot — the engines' sounds
+  // started over each frame and remote wheels never rolled.
+  if (motionRound_ != remote_->roundResets) {
+    vehicleMotion_.clear();
+    motionRound_ = remote_->roundResets;
+  }
   std::erase_if(vehicleMotion_, [frame](const auto& entry) { return entry.second.frame < frame - 1; });
 
   // The vehicle we sit in, and whether we see it from inside (its cockpit).
@@ -1802,6 +1819,10 @@ void WorldView::report() const {
   std::printf("  world model LODs drawn:");
   for (const int count : lodPicks_) std::printf(" %d", count);
   std::printf("\n");
+  std::printf("  engine sounds: %zu vehicle slots started, %d starts in all (sources taken %d, "
+              "vehicle states reset %d); sources held %d of %d\n",
+              engineSoundsReported_.size(), engineRestarts_, engineSourcesTaken_,
+              engineMotionResets_, voices_.playing(), voices_.sources());
   for (const auto& [id, stat] : stats_) {
     if (stat.largestStep < 0.01f) continue;  // standing still: nothing to measure
     std::printf("  drawn object %u: interpolated %d, extrapolated %d, newest %d frames, "
