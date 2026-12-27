@@ -11,7 +11,8 @@ struct SprintState {
   // `setConstants` (+0x0, +0x4, +0x8), from the kit's template:
   // `ObjectTemplate.SprintDissipationTime` / `SprintRecoverTime` / `SprintLimit`.
   // The defaults are the light kits' (`soldiers/*/*_light_soldier.tweak`: 10, 17,
-  // 0.05); the heavy kits set 8, 20, 0.05. Which kit we play is not taken yet.
+  // 0.05); the heavy kits set 8, 20, 0.05. A live session takes the soldier's own
+  // from his template (`app/game`, with his pose cameras).
   float dissipationTime = 10.0f;
   float recoverTime = 17.0f;
   float limit = 0.05f;

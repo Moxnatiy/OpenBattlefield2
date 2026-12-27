@@ -122,3 +122,28 @@ The spawn screen is the HUD's state 1, which stands while there is no soldier.
 On `--connect` "there is a soldier" is the session's `playerSpawned`, raised by
 the server's spawn and dropped by its death event; "DONE was pressed" stood in
 for it and never fell again, so after a death the screen did not come back.
+
+## What stands at a control point
+
+A control point's object has no geometry: the level's template is a
+`ControlPoint` with `addTemplate flagpole` (Karkand's
+`gamemodes/gpm_coop/16/GamePlayObjects.con`), and its flags are objects of their
+own (`ControlPoint::addFlags`, OpenBF2 ControlPoint.cpp): one per team slot
+0..2, the point's `flagTemplateTeamN` or else the level's `gameLogic.setTeamFlag`
+(Karkand's Init.con: 0 `flag_neutral`, 1 `flag_mec`, 2 `flag_us`). The one of
+the team the point shows is drawn (`setFlag`, the networkable's flag team); its
+height is `updateFlagPosition`'s, (take-over counter · (max − min) + min) × the
+pole's height, `hoistMinMax` 0.2/0.9 by default (`ControlPointTemplate`'s
+constructor). On a client the pole's height is the point's full bounding box's
+top; ours is the flagpole's geometry's top (6.03 m) — whether the engine's box
+takes in the flags is not established.
+
+**A bug this replaced.** The point's template number is one of the level's own
+(Karkand 5720..5723), and our numbering counts only the mod's: past its end it
+named two of them `p_a10_fuselage` and `p_a10_hullpart`, so a wreck of an A-10
+was drawn — and collided — where the flag stands. `RemoteWorld::objectTemplateName`
+now names no number at or above the first control point's, and names a control
+point by its first child.
+
+Not done: the flag's waving (its `AnimatedBundle`, `flag_setup.ske`,
+`Common/Flags/AnimationSystem.inc`), the flag's rotation with the wind.

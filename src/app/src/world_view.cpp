@@ -1167,7 +1167,9 @@ const gfx::GpuMesh* WorldView::vehicleMesh(std::uint16_t id,
       length(resolved->second.at - object.createdAt) > 0.01f) {
     auto placed = placement_ && object.hasCreationPosition ? placement_->at(object.createdAt)
                                                            : level::PlacedAt{};
-    const std::string* name = object.templateId ? remote_->templateNumbers.nameOf(object.templateId) : nullptr;
+    // The session's naming (`RemoteWorld::objectTemplateName`): the level's own
+    // numbers are not named by ours, a control point is its `flagpole`.
+    const std::string* name = remote_->objectTemplateName(id);
     if (name && registry_->find(*name) &&
         normalizeAssetPath(placed.templateName) != normalizeAssetPath(*name)) {
       if (placed.kind != level::PlacedAt::Kind::Spawned) placed.hasRotation = false;
@@ -1269,10 +1271,66 @@ const gfx::GpuMesh* WorldView::cockpitMesh(const std::string& name, int geometry
   return mesh->second;
 }
 
+float WorldView::templateTop(const std::string& name) {
+  const std::string key = normalizeAssetPath(name);
+  if (const auto found = templateTops_.find(key); found != templateTops_.end()) return found->second;
+  float top = 0.0f;
+  if (const auto built = game::buildObjectMesh(*files_, *registry_, name, options_.geometryIndex,
+                                               options_.lodIndex, false, options_.clampLod)) {
+    for (const auto& vertex : built->vertices) top = std::max(top, vertex.position.y);
+  }
+  templateTops_.emplace(key, top);
+  return top;
+}
+
+void WorldView::collectFlags(std::vector<gfx::MeshRenderer::DrawItem>& out, const Vec3f& eye) {
+  // Each control point's flags (`ControlPoint::addFlags`, OpenBF2 ControlPoint.cpp):
+  // one per team slot, children of the point; the one of the team the point
+  // shows (`setFlag`, the networkable's flag team) is drawn, the others are
+  // hidden. Its height is `updateFlagPosition`'s: (counter · (max − min) + min)
+  // × the pole's height, the counter the networkable's take-over clamped to 0..1.
+  // The pole's height on a client is the point's full bounding box's top
+  // (`getFullBoundingBox()->m_max.y`); ours is the top of the point's first
+  // child's geometry — whether the engine's box takes in the flags at that
+  // moment is **not established**.
+  const level::Level* levelData = remote_->terrain;
+  if (levelData == nullptr) return;
+  const auto& objects = remote_->world.objects();
+  for (const auto& [id, point] : remote_->world.controlPoints()) {
+    const auto object = objects.find(id);
+    if (object == objects.end()) continue;
+    const level::ControlPoint* data = nullptr;
+    for (const auto& candidate : remote_->levelControlPoints) {
+      if (candidate.id == point.levelId) data = &candidate;
+    }
+    if (data == nullptr || data->children.empty()) continue;
+    const int team = std::clamp(point.stateKnown ? point.flagTeam : data->team, 0, 2);
+    const std::string& name = !data->flagTemplateTeam[static_cast<std::size_t>(team)].empty()
+                                  ? data->flagTemplateTeam[static_cast<std::size_t>(team)]
+                                  : levelData->teamFlags[team];
+    if (name.empty()) continue;
+    const float pole = templateTop(data->children.front());
+    const float counter = std::clamp(point.stateKnown ? point.takeOverCounter : 1.0f, 0.0f, 1.0f);
+    const float span = data->hoistMinMax[1] - data->hoistMinMax[0];
+    const float height = (counter * span + data->hoistMinMax[0]) * pole;
+    const Vec3f at = object->second.position + Vec3f{0.0f, height, 0.0f};
+    const gfx::GpuMesh* flag = worldObjectMesh(name, length(at - eye));
+    if (flagsReported_.insert(id).second) {
+      std::printf("  flag of point %u: %s, team %d, pole %.2f m, at %.2f m over the point%s\n",
+                  static_cast<unsigned>(id), name.c_str(), team, pole, height,
+                  flag != nullptr ? "" : " (no mesh)");
+    }
+    if (flag != nullptr) {
+      out.push_back(gfx::MeshRenderer::DrawItem{flag, translation(at)});
+    }
+  }
+}
+
 void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame,
                         float frameStep, const Vec3f& eye, const Mat4& view) {
   if (!boxesReady_ || remote_ == nullptr) return;
   showDetonations(eye, view, frameStep);
+  collectFlags(out, eye);
   const bool tracing = frame >= options_.traceFrom && frame < options_.traceFrom + options_.traceFrames;
   if (cameraRound_ != remote_->roundResets) vehicleMotion_.clear();
   std::erase_if(vehicleMotion_, [frame](const auto& entry) { return entry.second.frame < frame - 1; });
