@@ -781,6 +781,11 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
           [terrain](const obf2::Vec3f& at) { return terrain->groundHeightAt(at); });
     }
     remote->physics = obf2::server::loadPhysicsConstants(files);
+    remote->materials = obf2::server::MaterialTable::load(files);
+    remote->physics.materials = &remote->materials;
+    std::printf("  materials: %d (materialManagerDefine.con), terrain material map %s\n",
+                remote->materials.count(),
+                level && !level->materials.empty() ? "read" : "none");
     remote->maxSpeed = remote->physics.runSpeed;
     if (level) {
       collisionLibrary = std::make_unique<obf2::server::CollisionLibrary>(files, registry);

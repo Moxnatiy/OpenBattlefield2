@@ -1,4 +1,5 @@
 #include "obf2/server/soldier_node.h"
+#include "obf2/server/materials.h"
 
 #include <algorithm>
 #include <cmath>
@@ -105,6 +106,7 @@ constexpr Vec3f kTerrainPoints[5] = {
 void resetSoldierContacts(BodyState& body, const PhysicsConstants& physics) {
   body.onGround = false;
   body.contacts = 0;
+  body.contactMaterial = -1;
   body.contactSpeed = Vec3f{};
   body.groundNormal = Vec3f{0.0f, physics.feetContactNormal, 0.0f};
 }
@@ -177,6 +179,7 @@ void soldierVsTerrain(BodyState& body, float yaw,
     if (depth > 0.0f) continue;
     // The terrain's strength is the depth times the normal's y (0x6f639d).
     soldierImpulse(body, depth * ground.normal.y, ground.normal, i == 0);
+    if (ground.material >= 0) body.contactMaterial = ground.material;
   }
 }
 
@@ -188,12 +191,26 @@ void soldierFriction(BodyState& body, const PhysicsConstants& physics) {
     return;
   }
 
+  // The contact's friction and resistance: the means of `Human_body`'s and the
+  // surface's (`internalImpulseOn`, Linux 0x6f2930..0x6f28cf, +0xf4 and +0xfc);
+  // the stand-ins where the surface is not known (physics.h).
+  float friction = physics.groundFriction;
+  float resistance = physics.groundResistance;
+  if (physics.materials != nullptr && body.contactMaterial >= 0) {
+    const SurfaceMaterial* surface = physics.materials->get(body.contactMaterial);
+    const SurfaceMaterial* soldier = physics.materials->get(kHumanBodyMaterial);
+    if (surface != nullptr && soldier != nullptr) {
+      friction = (soldier->friction + surface->friction) * 0.5f;
+      resistance = (soldier->resistance + surface->resistance) * 0.5f;
+    }
+  }
+
   const Vec3f& n = body.groundNormal;
   const float ny2 = n.y * n.y;
   const float ny5 = ny2 * ny2 * n.y;
   // 7.2 (0xb95a48), 4.8 (0xb95a4c), 9.82 (0xb94c0c), over 30 (0xb2efc4).
-  const float staticLimit = physics.groundFriction * 7.2f * 9.82f * ny5 / 30.0f;
-  const float dynamicLimit = physics.groundFriction * 4.8f * 9.82f * ny5 / 30.0f;
+  const float staticLimit = friction * 7.2f * 9.82f * ny5 / 30.0f;
+  const float dynamicLimit = friction * 4.8f * 9.82f * ny5 / 30.0f;
 
   // rel = contacts - surface, and one tick of gravity down (0x6f34d7).
   Vec3f rel = body.contactSpeed - body.surfaceSpeed;
@@ -204,8 +221,8 @@ void soldierFriction(BodyState& body, const PhysicsConstants& physics) {
   Vec3f t = (rel - normalPart) * -1.0f;
 
   // The resistance term (0x6f35be): only when the materials resist at all.
-  if (physics.groundResistance > 0.0f) {
-    body.acceleration = body.acceleration + t * physics.groundResistance;
+  if (resistance > 0.0f) {
+    body.acceleration = body.acceleration + t * resistance;
   }
 
   const float tSquared = lengthSquared(t);

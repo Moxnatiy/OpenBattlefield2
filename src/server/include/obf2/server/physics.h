@@ -26,6 +26,8 @@
 
 namespace obf2::server {
 
+class MaterialTable;  // materials.h
+
 struct PhysicsConstants {
   // The share of the maximum speed added per tick. 0.2 means the soldier
   // accelerates over roughly five ticks.
@@ -151,12 +153,17 @@ struct PhysicsConstants {
   // Linux 0x6f2930..0x6f28cf: `+0xf4` friction and `+0xfc` resistance are the
   // means of the two materials'). The soldier's is `Human_body`, friction 1.1 and
   // resistance 0.01 (`Common/Material/materialManagerDefine.con`, material 24).
-  // The terrain's is **not read** — the terrain's material map is not taken — and
-  // `Grass` (material 5: 0.8, 0.06) stands in for it: measured on the live server
-  // on Dalian Plant, a landing's friction stops at 44.78 m/s², the dynamic limit of
-  // friction 0.95, and a sprint's resistance term is 0.035 of the slip.
+  // The terrain's comes from its material map (`Level::materialAt`, the contact's
+  // `BodyState::contactFriction`); these two stand in where no material is known —
+  // an object's faces, a level with no map: `Grass` (material 5: 0.8, 0.06),
+  // measured on the live server on Dalian Plant, a landing's friction stopping at
+  // 44.78 m/s², the dynamic limit of friction 0.95, and a sprint's resistance
+  // term 0.035 of the slip.
   float groundFriction = 0.95f;
   float groundResistance = 0.035f;
+  // The materials (`materialManagerDefine.con`), for a terrain contact's means;
+  // null leaves the stand-ins above.
+  const MaterialTable* materials = nullptr;
 
   // --- the engine's constants (docs/functions/soldier-physics.md) ---
   //
@@ -244,6 +251,14 @@ struct BodyState {
   Vec3f contactSpeed;
   Vec3f groundNormal{0.0f, 1.0f, 0.0f};
   bool sticking = false;
+  // The surface material of this tick's contact: the friction and resistance
+  // `+0xf4`/`+0xfc` are the means of the soldier's material and this one
+  // (`internalImpulseOn`, Linux 0x6f2930..0x6f28cf, written by each contact). A
+  // terrain contact gives its cell's (`getMaterialFromGrid`); an object's faces'
+  // materials are not read, and −1 leaves the stand-ins of PhysicsConstants. That
+  // the tick's last terrain contact decides is **inferred** from each impulse
+  // writing the pair.
+  int contactMaterial = -1;
   // The contacts' pending adjustments, `+0xb4` position and `+0xc0` speed, and how
   // many contacts `+0xf0` — collected by `internalImpulseOn`, applied by
   // `solveImpulse` (soldier_node.h).

@@ -97,6 +97,7 @@ void collideSoldier(BodyState& body, const Vec3f& previous, float yaw,
       const auto contact = terrain->groundContactAt(point);
       sample.height = contact.height;
       sample.normal = contact.normal;
+      sample.material = contact.material;
     }
     return sample;
   });

@@ -48,6 +48,7 @@
 #include "obf2/net/md5.h"
 #include "obf2/net/udp.h"
 #include "obf2/server/collision_objects.h"
+#include "obf2/server/materials.h"
 #include "obf2/server/collision_world.h"
 #include "obf2/server/physics.h"
 #include "obf2/server/soldier_move.h"
@@ -876,6 +877,9 @@ struct RemoteWorld {
   // Where a created object's collision comes from; nothing is added without it.
   obf2::server::CollisionLibrary* collisionLibrary = nullptr;
   obf2::server::PhysicsConstants physics;
+  // The game's materials (materialManagerDefine.con); `physics.materials` points
+  // here, so the terrain contact's friction is its cell's.
+  obf2::server::MaterialTable materials;
 
   // The objects the server created that the level's placement does not already
   // hold — a vehicle an ObjectSpawner made — kept in the collision world as long

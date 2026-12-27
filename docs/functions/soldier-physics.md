@@ -553,8 +553,19 @@ The terrain's height and normal are `Heightmap::getHeightAndNormalInLocalCoords`
 (x, z+1) — the formulas are in `level.h`, `groundContactAt`. `getMaterialFromGrid`
 (vtable 0xf8, 0x6fbc7b) reads the level's `HeightmapPrimary.mat`
 (`heightmap.loadMaterialData`, Linux 0x6fc1c0: one byte a cell times
-`heightmap.setMaterialScale` squared); **we do not load it yet**, so the ground's
-friction and resistance stand in (physics.h).
+`heightmap.setMaterialScale` squared). **Loaded** (`Level::materials`,
+`Level::materialAt`): the cell is the coordinate truncated toward zero plus half
+the size (`getMaterialInWorldCoords`, PE 0x6a9070), the byte at
+scale·gz·scale·size + scale·gx. A terrain contact's friction and resistance are
+then the means of `Human_body`'s (material 24) and the cell's
+(`materialManagerDefine.con`, `server::MaterialTable`; `soldierFriction`); an
+object contact keeps the stand-ins of physics.h, its faces' materials not read.
+
+Measured on Strike at Karkand, a heavy kit sprinting from the gas station: with
+`Grass` standing in, the sprint's first states drew corrections of 0.25, 0.57,
+0.20 and 0.91 m — the server's resistance term was a third of ours (0.0069
+against 0.0243 at the same slip), the mean of 0.01 and 0.01, not of 0.01 and
+0.06. With the map, the same run drew none over 0.13 m.
 
 What the states show of it: the velocity is left as it was and the local linear
 speed takes back its part along the normal — 0.486 up while standing, 6.449 on a

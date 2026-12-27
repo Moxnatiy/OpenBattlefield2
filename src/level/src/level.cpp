@@ -157,6 +157,14 @@ class LevelBuilder {
       level_.primary.dataPath = std::string(command.argStr(0));
       return;
     }
+    if (path == "heightmap.setmaterialscale" && isPrimary()) {
+      level_.primary.materialScale = command.argInt(0).value_or(1);
+      return;
+    }
+    if (path == "heightmap.loadmaterialdata" && isPrimary()) {
+      level_.primary.materialPath = std::string(command.argStr(0));
+      return;
+    }
 
     // --- Terrain.con ---
     if (path == "terrain.patchsize") {
@@ -599,6 +607,20 @@ bool loadHeights(FileSystem& files, Level& level, std::string* error) {
       value = raw[i];
     }
     level.heights[i] = static_cast<float>(value) * level.primary.scale.y;
+  }
+
+  // The material map: scale² × size² bytes in one read (`Heightmap::loadMaterialData`,
+  // Linux 0x6fc1c0). A level without one keeps the materials empty.
+  level.materials.clear();
+  if (!level.primary.materialPath.empty()) {
+    if (const auto map = files.read(level.primary.materialPath)) {
+      const std::size_t scale = static_cast<std::size_t>(std::max(level.primary.materialScale, 1));
+      const std::size_t wanted = scale * scale * samples;
+      if (map->size() >= wanted) {
+        level.materials.resize(wanted);
+        std::memcpy(level.materials.data(), map->data(), wanted);
+      }
+    }
   }
   return true;
 }
@@ -1086,7 +1108,23 @@ Level::GroundContact Level::groundContactAt(const Vec3f& position) const {
     normal = Vec3f{-(h10 - h00) * inverseSpacing, 1.0f, -(h01 - h00) * inverseSpacing};
   }
   contact.normal = normalize(normal);
+  contact.material = materialAt(position);
   return contact;
+}
+
+int Level::materialAt(const Vec3f& position) const {
+  if (materials.empty() || primary.size <= 1) return -1;
+  const int half = static_cast<int>(halfExtent());
+  const int ix = static_cast<int>(position.x / primary.scale.x);
+  const int iz = static_cast<int>(position.z / primary.scale.z);
+  const int gx = half + ix;
+  const int gz = half + iz;
+  if (gx < 0 || gz < 0 || gx >= primary.size || gz >= primary.size) return -1;
+  const std::size_t scale = static_cast<std::size_t>(std::max(primary.materialScale, 1));
+  const std::size_t index = scale * static_cast<std::size_t>(gz) * scale *
+                                static_cast<std::size_t>(primary.size) +
+                            scale * static_cast<std::size_t>(gx);
+  return index < materials.size() ? materials[index] : -1;
 }
 
 namespace {
