@@ -50,7 +50,7 @@ between rounds: the end-of-round movie is open after 15.0 s (delay 15), winner 2
 | accuracy | hits × (1 / fired) × 100 | single precision |
 | a top player's rank | the named player's score data | `rankOfPlayerNamed` 0x488160: an empty or unknown name, or rank -1, gives 0 |
 | team name | `gameLogic->getTeamName(team)` | ours: the level's `gameLogic.setTeamName` |
-| rounds won | `TeamScore::m_roundsWon` | **not read on our side: 0** |
+| rounds won | `TeamScore::m_roundsWon` (+0x88) | the score manager's ghost, mask bit 0x800 (`net::bf2::Score`). endOfRound.swf never asks for it: its `getNumVictories` (0x100124d0 by OpenBF2) reads another summary, and the movie has no such call |
 | team rows | `getPlayersSortedByScore(team)` | a row is name, raw rank, kills, deaths, score, teamwork, commander score, squad mate, commander, local. A tie's order is **not read**; ours keeps the list's order |
 | previous map | the host's current map when the record is made (0x49b4f5..0x49b55f) | the movie compares it with `getMapPath`: the same map opens the score list, another one opens the briefing |
 | ticket history | the block's rounds | map, both teams' tickets |
@@ -90,12 +90,25 @@ where it names them.
     vehicle type 5 (artillery) is left out.
 * `Client.getEORType`: 1 when the host's game status is 1, else 0.
 
+  * `eorsinfo <selector>` (0x1002f767..): the server's settings for the SERVER
+    INFO box of MAP BRIEFING, a label and a value per row. A value is the live
+    server's — the tail of block 0, read whole by `parseServerInfo` (OpenBF2
+    `ServerInfo::updateFromDataBlock`) — when non-zero, else the server
+    browser's record. Selector 0: friendly fire (the block's always-true flag),
+    rounds per map, spawn time, time limit in minutes, ticket ratio, team ratio.
+    Selector 1: auto-balance, global unlocks, then in co-op the bots' ratio,
+    count and difficulty **from the browser record only**, otherwise no
+    vehicles. Its totals are 6 and 2, the second as shipped whatever the rows.
+
 Not made yet:
 
-* the `eorsinfo` list (the server's settings: friendly fire, rounds per map,
-  spawn time, time limit, ticket and team ratio, auto-balance, global unlocks,
-  the co-op bots or no vehicles). The live session does not read those settings.
-* rounds won (`TeamScore::m_roundsWon`).
+* the server browser's record. A live session connects by address and keeps
+  none, so `eorsinfo`'s fallback is 0 and the co-op bot rows are always 0.
+  Whether the original has a record after a direct connect is **not measured**.
+
+A server's block carries `useGlobalUnlocks` as `ranked || (internet && the
+setting)` (OpenBF2 `ServerSettings::getUseGlobalUnlocks`), so a LAN server sends
+0 whatever its config says. The local server's config has it at 1 and sends 0.
 
 ## Seen on screen
 
@@ -111,6 +124,10 @@ On the live server, with the round ended by `admin.runNextLevel` after 150 s and
   and 0; MEC's shows 0, the sum of 0, 2, 1 and -3.
 * TOP SCORES: the awards, kits and vehicles, each with its winner and score or
   "N/A".
+
+* MAP BRIEFING: SERVER INFO with the local server's settings — rounds per map 3,
+  spawn time 15, time limit 0, ticket ratio 2000, team ratio 100, as its
+  `serversettings.con` has them; the bot rows 0 (above).
 
 The USMC squad's rows are drawn greyed and the MEC squad's are not. That is the
 movie's own styling; why it differs is **not established**.

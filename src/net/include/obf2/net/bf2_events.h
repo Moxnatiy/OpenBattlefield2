@@ -154,10 +154,31 @@ struct ServerInfoHead {
   // The fields after them, in the block's order: seven flags, the voice server's
   // address and two ports, the voice quality (sign 1 + 31), the GameSpy port,
   // three radio spam numbers (signed), then these two (`ServerInfoBlock` +0x32,
-  // +0x33). Read as far as `votingEnabled`; the rest is not taken yet.
+  // +0x33).
   std::optional<bool> voipEnabled;
   std::optional<bool> contentChecking;
   std::optional<bool> votingEnabled;
+  // The block's tail, read whole (OpenBF2 `ServerInfo::updateFromDataBlock`,
+  // its order): a 16-bit count, four flags, then signed numbers (1 sign +
+  // 31 bits) and two flags. Absent when the block ends before it.
+  struct Settings {
+    int numPlayersNeededToStart = 0;  // u16
+    bool friendlyFireWithMines = false;
+    bool teamVoteOnly = false;
+    bool noVehicles = false;          // the server forces it off in gpm_coop
+    bool alwaysTrue = false;          // written as 1 by every server; the movie's friendly-fire row
+    int roundsPerMap = 0;
+    int spawnTime = 0;                // seconds, the server's float truncated
+    int timeLimit = 0;                // seconds
+    int ticketRatio = 0;              // percent
+    int teamRatioPercent = 0;
+    bool autoBalanceTeam = false;
+    bool useGlobalUnlocks = false;
+    int coopBotRatio = 0;
+    int coopBotCount = 0;
+    int coopBotDifficulty = 0;
+  };
+  std::optional<Settings> settings;
 };
 std::optional<ServerInfoHead> parseServerInfo(std::span<const std::byte> block);
 

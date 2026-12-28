@@ -987,6 +987,54 @@ void listTopSquads(const fn_call& fn, int team, int mode) {
   fn.result->set_as_object_interface(r.all);
 }
 
+// "eorsinfo <selector>" (SwiffPlayer.dll 0x1002f767.. by OpenBF2): the server's
+// settings, a row per setting with id 0 — its SERVERINFO_* label and its value.
+// A value is the live server's (`getServerInfo*`, the client's block 0) when it
+// is non-zero, else the server browser's record of the server. We keep no
+// browser record (a live session connects by address), so that fallback is 0.
+// Selector 0: friendly fire (the block's always-true flag), rounds per map,
+// spawn time, time limit in minutes, ticket ratio, team ratio — total 6.
+// Selector 1: auto-balance and global unlocks, then in co-op the bots' ratio,
+// count and difficulty from the browser record only, otherwise no vehicles —
+// total 2 either way, as shipped. Any other selector: no rows, the total the
+// count argument.
+void listServerInfo(const fn_call& fn, int selector, int count) {
+  EorRows r;
+  int total = count;
+  const EndOfRound* rec = endOfRoundRecord();
+  const std::optional<EndOfRound::ServerSettings> live = rec ? rec->server : std::nullopt;
+  const auto row = [&](const char* key, const std::string& value) {
+    r.begin(0);
+    r.push(localize(key));
+    r.push(value);
+  };
+  const auto flagRow = [&](const char* key, bool value) { row(key, value ? "1" : "0"); };
+  const auto numberRow = [&](const char* key, int value, int divisor) { row(key, std::to_string(value / divisor)); };
+  if (selector == 0) {
+    flagRow("SERVERINFO_friendlyfire", live && live->alwaysTrue);
+    numberRow("SERVERINFO_roundspermap", live ? live->roundsPerMap : 0, 1);
+    numberRow("SERVERINFO_spawntime", live ? live->spawnTime : 0, 1);
+    numberRow("SERVERINFO_timelimit", live ? live->timeLimit : 0, 60);
+    numberRow("SERVERINFO_ticketratio", live ? live->ticketRatio : 0, 1);
+    numberRow("SERVERINFO_teamratio", live ? live->teamRatioPercent : 0, 1);
+    total = 6;
+  } else if (selector == 1) {
+    flagRow("SERVERINFO_autobalance", live && live->autoBalanceTeam);
+    flagRow("SERVERINFO_allowglobalunlocks", live && live->useGlobalUnlocks);
+    const Host::Loading* l = loadingState();
+    if (l && l->gameMode == "gpm_coop") {
+      numberRow("SERVERINFO_coopteamratio", 0, 1);
+      numberRow("SERVERINFO_coopbotcount", 0, 1);
+      numberRow("SERVERINFO_coopbotdiff", 0, 1);
+    } else {
+      flagRow("SERVERINFO_novehicles", live && live->noVehicles);
+    }
+    total = 2;
+  }
+  r.total(total);
+  fn.result->set_as_object_interface(r.all);
+}
+
 // getSquadTeamName(team) (SwiffPlayer.dll 0x10010490 by OpenBF2): the title of
 // the team's best squad — EOR_bestussquad, EOR_bestmecsquad,
 // EOR_bestchinesesquad for US, MEC, CH, else "EOR_best" + name + "squad"
@@ -1176,6 +1224,10 @@ void listEntries(const fn_call& fn) {
   }
   if (!words.empty() && words[0] == "topPlayers") {
     listTopPlayers(fn, word(1), word(2));
+    return;
+  }
+  if (!words.empty() && words[0] == "eorsinfo") {
+    listServerInfo(fn, word(1), count);
     return;
   }
   if (!words.empty() && words[0] == "topSquads") {

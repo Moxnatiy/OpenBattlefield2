@@ -1015,7 +1015,9 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
           eor.victoryType = remote->endOfRound->victoryType;
         }
         if (level) eor.teamNames = {level->teamNames[1], level->teamNames[2]};
-        // `TeamScore::m_roundsWon` is not read on our side: 0.
+        // `TeamScore::m_roundsWon` (+0x88): the score manager's ghost, mask bit
+        // 0x800 (score_state.h).
+        eor.roundsWon = {remote->world.score().teams[0].roundsWon, remote->world.score().teams[1].roundsWon};
         eor.players = obf2::app::scoreboardPlayers(remote->world.players(), remote->world.ownPlayer(),
                                                    remote->combatAlive());
         eor.localIndex = remote->world.ownPlayer();
@@ -1031,7 +1033,14 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
         for (const auto& [id, player] : remote->world.players()) {
           if (player.squadLeader) eor.squadLeaders.push_back(static_cast<int>(id));
         }
-        const swf::EndOfRound record = obf2::app::buildEndOfRound(*remote->endOfRoundInfo, eor);
+        swf::EndOfRound record = obf2::app::buildEndOfRound(*remote->endOfRoundInfo, eor);
+        if (const auto& s = remote->serverSettings) {
+          record.server = swf::EndOfRound::ServerSettings{s->alwaysTrue,       s->roundsPerMap,
+                                                          s->spawnTime,        s->timeLimit,
+                                                          s->ticketRatio,      s->teamRatioPercent,
+                                                          s->autoBalanceTeam,  s->useGlobalUnlocks,
+                                                          s->noVehicles};
+        }
         const bool opened = betweenRounds.openBetweenRounds(
             files, engine, remote->levelName, remote->serverGameMode, remote->serverSize, record,
             [remote] { return remote->gameStatus; });

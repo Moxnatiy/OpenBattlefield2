@@ -5,6 +5,7 @@
 // client's own players, and `General.getListEntries` / `EndOfRound.*` in
 // SwiffPlayer.dll answer from. Notes: docs/functions/end-of-round.md.
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -85,6 +86,23 @@ struct EndOfRound {
   std::array<Scorer, 11> awards;
   std::array<Scorer, 7> kitLeaders;
   std::array<Scorer, 7> vehicleLeaders;
+
+  // Not the engine's record: the live server's settings that `eorsinfo` asks
+  // the host for (`getServerInfo*`, SwiffHost +0x380..+0x3ac by OpenBF2 — the
+  // client's `serverInfo` block 0), carried beside it for the same screen.
+  // Absent when the block did not carry them.
+  struct ServerSettings {
+    bool alwaysTrue = false;  // the friendly-fire row
+    int roundsPerMap = 0;
+    int spawnTime = 0;
+    int timeLimit = 0;        // seconds
+    int ticketRatio = 0;
+    int teamRatioPercent = 0;
+    bool autoBalanceTeam = false;
+    bool useGlobalUnlocks = false;
+    bool noVehicles = false;
+  };
+  std::optional<ServerSettings> server;
 };
 
 // The awards' localisation keys in record order (SwiffPlayer.dll's table
