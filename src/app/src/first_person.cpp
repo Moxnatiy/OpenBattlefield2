@@ -381,6 +381,15 @@ void FirstPersonView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, con
   out.push_back(item);
 }
 
+std::optional<Mat4> FirstPersonView::weaponFrame(const Mat4& camera) const {
+  if (!ready() || pose_.size() <= mesh::kFirstWeaponBone1p) return std::nullopt;
+  const Vec3f sway = springTemplate_.use ? spring_.offset(springTemplate_) : Vec3f{};
+  Mat4 bone;
+  const auto& pose = pose_[mesh::kFirstWeaponBone1p];
+  std::copy(std::begin(pose.m), std::end(pose.m), std::begin(bone.m));
+  return firstPersonRoot(model_->skeleton, camera, sway) * bone;
+}
+
 void FirstPersonView::release(gfx::MeshRenderer& renderer) {
   for (auto& [key, model] : models_) {
     if (model.gpu.vertices != nullptr) renderer.release(model.gpu);

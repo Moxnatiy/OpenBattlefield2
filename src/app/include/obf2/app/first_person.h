@@ -151,6 +151,12 @@ class FirstPersonView {
   // The arms and weapon at `camera` (`firstPersonCamera`), for the first-person
   // pass. Nothing when `setWeapon` has nothing to draw.
   void collect(std::vector<gfx::MeshRenderer::DrawItem>& out, const Mat4& camera);
+  // Where the weapon object stands in the world for this pose: its geometry's
+  // part 0 sits on bone 0x36 (`kFirstWeaponBone1p`, BF2.exe 0x61f630), in
+  // that bone's frame, so the bone is the object's frame — the frame its
+  // children's `setPosition` (the muzzle flash's) are measured in. That the
+  // object's frame is part 0's is inferred from the part binding, not read.
+  std::optional<Mat4> weaponFrame(const Mat4& camera) const;
 
   void release(gfx::MeshRenderer& renderer);
 

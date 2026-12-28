@@ -29,6 +29,7 @@ add_library(obf2_app
   src/squad_roster.cpp
   src/sprite_particles.cpp
   src/smoke_flare.cpp
+  src/fire_effects.cpp
   src/hemi_map.cpp
   src/ambient_effects.cpp
   src/launch.cpp
