@@ -99,6 +99,9 @@ class WorldView {
   // Where other soldiers' rounds start their weapons' effects (fire_effects.h);
   // the session owns it, because our own weapon starts them too.
   void setFireEffects(FireEffects* effects) { fireEffects_ = effects; }
+  // The point lights its effect bundles have on (SmokeFlare::lights): the
+  // grenades' blasts and the effects the cells start.
+  void effectLights(std::vector<gfx::MeshRenderer::EffectLight>& out) const;
   // Our own soldier fallen (obf2/app/death_view.h): where his feet were and his
   // yaw. While set he is drawn like any other soldier, as a ragdoll we run
   // ourselves — his ghost stopped when he became ours (kind 3) and no record of

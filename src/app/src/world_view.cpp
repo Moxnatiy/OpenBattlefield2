@@ -1860,6 +1860,11 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
   scorches_.draw(out);
 }
 
+void WorldView::effectLights(std::vector<gfx::MeshRenderer::EffectLight>& out) const {
+  grenadeBlast_.lights(out);
+  for (const auto& [name, effect] : cellEffects_) effect.lights(out);
+}
+
 std::uint16_t WorldView::watchSoldier(const Vec3f& from) {
   // The camera holds on to **one** soldier. Taking the nearest every frame made it
   // jump from one to another as they passed each other, which reads as the watched

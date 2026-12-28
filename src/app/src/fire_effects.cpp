@@ -9,6 +9,7 @@
 #include "obf2/core/path.h"
 #include "obf2/game/object_mesh.h"
 #include "obf2/game/scene.h"
+#include "obf2/texture/dds.h"
 
 namespace obf2::app {
 namespace {
@@ -172,6 +173,25 @@ const FireEffects::WeaponLook& FireEffects::lookOf(const game::ObjectTemplate& w
     const Mat4 bundleAt = game::childTransform(child);
     for (const auto& part : bundle->children) {
       const auto* t = registry_->find(part.name);
+      if (t != nullptr && t->className == "SpriteParticleSystem") {
+        const int sprite = spriteOf(*t);
+        // The quads are the template's; the place is this weapon's.
+        if (sprite >= 0) look.sprites.push_back({sprite, bundleAt * game::childTransform(part)});
+        continue;
+      }
+      if (t != nullptr && t->className == "LightSource" && t->text("lightType") == "Point") {
+        // As SmokeFlare reads a bundle's light (smoke_flare.cpp, `Light`).
+        LightLook light;
+        light.offset = bundleAt * game::childTransform(part);
+        float r = 1, g = 1, b = 1;
+        if (std::sscanf(std::string(t->text("color")).c_str(), "%f/%f/%f", &r, &g, &b) != 3) r = g = b = 1;
+        light.color = {r, g, b};
+        light.range2 = t->number("attenuationRange2").value_or(0.0f);
+        light.flicker = t->number("flicker").value_or(0.0f);
+        light.autoOff = t->number("enabled").value_or(1.0f) == 0.0f;
+        if (light.range2 > 0.0f) look.lights.push_back(light);
+        continue;
+      }
       if (t == nullptr || t->className != "Emitter") continue;
       EmitterLook e;
       e.offset = bundleAt * game::childTransform(part);
@@ -199,7 +219,8 @@ const FireEffects::WeaponLook& FireEffects::lookOf(const game::ObjectTemplate& w
       if (e.particle >= 0) look.emitters.push_back(e);
     }
   }
-  std::printf("  fire effects: %s, %zu emitters\n", weapon.name.c_str(), look.emitters.size());
+  std::printf("  fire effects: %s, %zu emitters, %zu sprite systems, %zu lights\n", weapon.name.c_str(),
+              look.emitters.size(), look.sprites.size(), look.lights.size());
   return weapons_.emplace(key, std::move(look)).first->second;
 }
 
@@ -208,8 +229,40 @@ void FireEffects::fire(std::uint32_t owner, const game::ObjectTemplate& weapon, 
   if (registry_ == nullptr) return;
   anchors_[owner] = weaponWorld;
   const auto& look = lookOf(weapon);
-  if (look.emitters.empty()) return;
+  if (look.emitters.empty() && look.sprites.empty() && look.lights.empty()) return;
   ++roundsStarted_;
+  // The sprite systems: each round starts a run of its own, and the last
+  // one's particles play out beside it. Whether the engine restarts the one
+  // instance instead is not read.
+  for (const auto& child : look.sprites) {
+    const int index = child.look;
+    const SpriteLook& sprite = *spriteLooks_[static_cast<std::size_t>(index)];
+    const bool hidden = firstPerson ? !sprite.showInFirstPerson : !sprite.showInThirdPerson;
+    if (hidden) continue;
+    auto run = std::make_unique<SpriteRun>();
+    run->owner = owner;
+    run->look = index;
+    run->offset = child.offset;
+    run->firstPerson = firstPerson;
+    run->lastFrame = weaponWorld * child.offset;
+    run->tmpl = std::make_unique<particles::SpriteTemplate>(sprite.tmpl);
+    seed_ = seed_ * 1103515245u + 12345u;
+    run->emitter = std::make_unique<particles::SpriteEmitter>(*run->tmpl, seed_);
+    sprites_.push_back(std::move(run));
+    ++spriteRuns_;
+  }
+  // LightSource::handleMessage (Linux 0x63e4d0): on, its update count at 0.
+  for (const auto& light : look.lights) {
+    auto running = std::ranges::find_if(lightRuns_, [&](const LightRun& r) {
+      return r.owner == owner && r.look == &light;
+    });
+    LightRun& run = running != lightRuns_.end() ? *running : lightRuns_.emplace_back();
+    run.owner = owner;
+    run.look = &light;
+    run.on = true;
+    run.updates = 0;
+    run.range = light.range2;
+  }
   for (const auto& e : look.emitters) {
     // Emitter::handleMessage(0) (BF2.exe 0x648970): the start roll, then the
     // delay and the lifetime sampled and the clock at 0. A restart of an
@@ -321,15 +374,89 @@ void FireEffects::advance(float seconds) {
     emit(emitter);
   }
   std::erase_if(emitters_, [](const Emitter& e) { return e.done; });
+
+  // The sprite systems, in the world. The emitter's frame is turned into the
+  // template every update (`isLocalSystem 0` takes the frame the instance
+  // has, ambient_effects.cpp); a local system's particles are carried by the
+  // frame's change since the last update, which is what drawing them through
+  // the instance matrix (+0x74..+0xac, sprite-particles.md) amounts to.
+  for (auto& run : sprites_) {
+    const SpriteLook& sprite = *spriteLooks_[static_cast<std::size_t>(run->look)];
+    const auto anchor = anchors_.find(run->owner);
+    const Mat4 frame = anchor != anchors_.end() ? anchor->second * run->offset : run->lastFrame;
+    if (sprite.local) {
+      const Mat4 carry = frame * rigidInverse(run->lastFrame);
+      for (auto& p : run->emitter->particles()) {
+        p.position = transformPoint(carry, p.position);
+        p.drawPosition = transformPoint(carry, p.drawPosition);
+        p.velocity = transformDirection(carry, p.velocity);
+      }
+    }
+    run->tmpl->emitDirection = normalize(transformDirection(frame, sprite.tmpl.emitDirection));
+    for (int i = 0; i < 3; ++i) {
+      Vec3f unit{};
+      (i == 0 ? unit.x : i == 1 ? unit.y : unit.z) = 1;
+      run->tmpl->emitterAxes[static_cast<std::size_t>(i)] = transformDirection(frame, unit);
+    }
+    // A one-shot system runs its own `emitTime` out; a looping one would run
+    // while its bundle lives, which for a round is not established — it stops.
+    run->emitter->update(seconds, transformPoint(frame, {}), !sprite.tmpl.isLooping);
+    run->lastFrame = frame;
+    run->lastStep = seconds;
+  }
+  std::erase_if(sprites_, [](const auto& run) { return run->emitter->finished(); });
+
+  // LightSource::handleFrameUpdate (Linux 0x63e5d0), as SmokeFlare runs it: a
+  // flickering light's range scaled by 1 + flicker · (rand / 2³¹ − 1), and an
+  // auto-off light (`enabled 0`) off once its update count passes 1.
+  for (auto& run : lightRuns_) {
+    if (!run.on) continue;
+    float scale = 1.0f;
+    if (run.look->flicker > 0.0f) {
+      flickerSeed_ = flickerSeed_ * 1103515245u + 12345u;  // ours; Retail uses the C library's rand()
+      scale = 1.0f + run.look->flicker * (static_cast<float>(flickerSeed_ >> 1) * 4.656613e-10f - 1.0f);
+    }
+    run.range = run.look->range2 * scale;
+    if (run.look->autoOff && ++run.updates > 1) run.on = false;
+  }
+  std::erase_if(lightRuns_, [](const LightRun& r) { return !r.on; });
+
   // An owner with nothing running needs no anchor: `fire` sets it again.
   std::erase_if(anchors_, [&](const auto& entry) {
     const auto owner = entry.first;
     return std::ranges::none_of(emitters_, [&](const Emitter& e) { return e.owner == owner; }) &&
-           std::ranges::none_of(live_, [&](const Particle& p) { return p.owner == owner; });
+           std::ranges::none_of(live_, [&](const Particle& p) { return p.owner == owner; }) &&
+           std::ranges::none_of(sprites_, [&](const auto& r) { return r->owner == owner; }) &&
+           std::ranges::none_of(lightRuns_, [&](const LightRun& r) { return r.owner == owner; });
   });
 }
 
-void FireEffects::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, bool firstPerson) const {
+void FireEffects::lights(std::vector<gfx::MeshRenderer::EffectLight>& out) const {
+  for (const auto& run : lightRuns_) {
+    if (!run.on || run.range <= 0.0f) continue;
+    const auto anchor = anchors_.find(run.owner);
+    if (anchor == anchors_.end()) continue;
+    // attSqrInv = 1 / range2² (RendDX9.dll 0x100dfff0 via light +0x190).
+    out.push_back({transformPoint(anchor->second * run.look->offset, {}), 1.0f / (run.range * run.range),
+                   run.look->color});
+  }
+}
+
+void FireEffects::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, bool firstPerson, const Mat4& view) {
+  // The sprite systems' quads (SpriteEmitter::collect, then the shared quads).
+  // The near plane is the world camera's, as SmokeFlare passes it.
+  const particles::View camera{view, particles::kWorldNearPlane, nullptr, {}};
+  for (auto& run : sprites_) {
+    if (run->firstPerson != firstPerson) continue;
+    scratch_.clear();
+    run->emitter->collect(run->lastStep, scratch_, &camera);
+    run->lastStep = 0.0f;
+    particles::emitSprites(scratch_, spriteLooks_[static_cast<std::size_t>(run->look)]->frames, *run->tmpl,
+                           view, out);
+  }
+  if (!firstPerson) {
+    for (const auto& run : lightRuns_) lightFrames_ += run.on ? 1 : 0;
+  }
   for (const auto& p : live_) {
     if (p.firstPerson != firstPerson) continue;
     const ParticleLook& look = particles_[static_cast<std::size_t>(p.look)];
@@ -358,10 +485,59 @@ void FireEffects::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, bool fi
   }
 }
 
+int FireEffects::spriteOf(const game::ObjectTemplate& definition) {
+  const auto key = normalizeAssetPath(definition.name);
+  if (const auto found = spriteIndex_.find(key); found != spriteIndex_.end()) return found->second;
+  int& index = spriteIndex_[key];
+  index = -1;
+  // The quads as AmbientEffects::spriteLook makes them: one per atlas cell.
+  const auto bytes = files_->read(normalizeAssetPath(definition.text("textureName")) + ".dds");
+  const auto texture = bytes ? texture::loadDds(*bytes) : std::nullopt;
+  auto* gpuTexture = texture ? renderer_->uploadSharedTexture(*texture) : nullptr;
+  if (gpuTexture == nullptr) {
+    std::printf("  fire effects: sprite system %s has no texture we can load\n", definition.name.c_str());
+    return index;
+  }
+  auto look = std::make_unique<SpriteLook>();
+  look->tmpl = particles::SpriteTemplate::fromDefinition(definition);
+  const auto& t = look->tmpl;
+  const bool animated = t.animationEnable && t.frameCount > 0;
+  const int count = animated ? t.frameCount : 1;
+  const float width = animated ? t.frameWidth : 1.0f;
+  const float height = animated ? t.frameHeight : 1.0f;
+  for (int cell = 0; cell < count; ++cell) {
+    auto uploaded = renderer_->upload(
+        particles::spriteQuad(static_cast<float>(cell % std::max(t.frameCountX, 1)) * width,
+                              static_cast<float>(cell / std::max(t.frameCountX, 1)) * height, width, height,
+                              t.pivotX, t.pivotY),
+        {});
+    if (!uploaded) break;
+    auto& range = uploaded->ranges.front();
+    range.texture = gpuTexture;
+    range.alphaBlend = true;
+    range.additiveBlend = t.additive;
+    look->frames.push_back(std::move(*uploaded));
+  }
+  if (look->frames.empty()) return index;
+  look->local = definition.number("isLocalSystem").value_or(0) != 0;
+  look->showInFirstPerson = definition.number("showInFirstPerson").value_or(1) != 0;
+  look->showInThirdPerson = definition.number("showInThirdPerson").value_or(1) != 0;
+  spriteLooks_.push_back(std::move(look));
+  index = static_cast<int>(spriteLooks_.size()) - 1;
+  return index;
+}
+
 void FireEffects::release(gfx::MeshRenderer& renderer) {
   for (auto& look : particles_) {
     if (look.ready) renderer.release(look.mesh);
   }
+  for (auto& look : spriteLooks_) {
+    for (auto& frame : look->frames) renderer.release(frame);
+  }
+  spriteLooks_.clear();
+  spriteIndex_.clear();
+  sprites_.clear();
+  lightRuns_.clear();
   particles_.clear();
   particleIndex_.clear();
   weapons_.clear();

@@ -134,6 +134,43 @@ The two particles differ:
 | `p_muzz_m4_3p` | 0.02 | 1.1–1.5 | 336 vertices along the barrel, z 0..0.43 |
 | `p_muzz_m4_1p` | 0.02 | 1.1–1.3 | one 0.42 m quad across the barrel (z = 0), facing the eye |
 
+## The bundle's sprite systems and light (28 December)
+
+- **`SpriteParticleSystem`** children run through `particles::SpriteEmitter`
+  (docs/functions/sprite-particles.md), with their quads made the way
+  `AmbientEffects` makes them.
+  - Each round starts a new run. Whether the engine restarts its one instance
+    instead is **not read**.
+  - The view mask is the one the `Emitter` uses: `showInFirstPerson` and
+    `showInThirdPerson`. That the sprite systems take it the same way is
+    inferred.
+  - `isLocalSystem` is byte +0x21d of the renderer template. Its setter is
+    slot +0x114 of the vtable `RendDX9.dll` 0x1021f300 (`set byte +0x21d`), and
+    its getter 0x101777e0 is slot +0x118. Those are OpenBF2's
+    `ParticleSystemManager` slots for `setIsLocalSystem` and `getIsLocalSystem`.
+  - The renderer draws a local system's positions through the instance matrix.
+    Ours carries the live particles by the frame's change since the last update,
+    so they ride the barrel.
+  - Every update, the emitter's direction and axes are turned into the world by
+    the weapon's current frame.
+- **A point `LightSource`** is read with the same fields `SmokeFlare` reads, and
+  it runs the same `LightSource::handleFrameUpdate` (Linux 0x63e5d0).
+  - The M4's light has `enabled 0`, so it goes off after two frame updates. Its
+    `flicker` is 0.1, `attenuationRange2` is 2 and its colour is 1/0.95/0.7.
+  - `intensity 0.7` is not applied, as in `SmokeFlare`.
+- **The effect lights now reach the renderer.**
+  - `MeshRenderer::setEffectLights` had no caller. The session now hands it this
+    frame's lights each frame: the rounds' lights plus the lights of the world's
+    bundles (`WorldView::effectLights`: the grenades' blasts and the cell
+    effects).
+  - The renderer takes four, and they are taken nearest the eye first. Both the
+    four and the order are ours.
+- **Checked live with our M4:**
+  - The flash quad, the `flare_star1` glow and the smoke puff are on screen.
+  - The report counts 531 sprite runs and 144 frames lit by an effect light.
+  - **The light was not checked on screen.** At 2 m range, its effect on a frame
+    was not isolated.
+
 ## Where the weapon object stands (inferred)
 
 The flash's `setPosition` is measured from the weapon object's own frame. We
@@ -160,8 +197,6 @@ On the live server (Karkand coop) the following was checked:
 
 ## Not done
 
-- The bundle's sprite systems: the micro flashes and the smoke puff.
-- The light source.
 - The start sound inside the bundle. Our fire sound is `CombatFeedback` and
   `gunSound`.
 - The emitters' physics: `noPhysics 0` with speed and spin.

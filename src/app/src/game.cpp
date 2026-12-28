@@ -715,6 +715,8 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
   // (`obf2/app/first_person.h`).
   obf2::app::FirstPersonView firstPersonView;
   std::vector<obf2::gfx::MeshRenderer::DrawItem> firstPersonItems;
+  std::vector<obf2::gfx::MeshRenderer::EffectLight> effectLights;
+  int effectLightFrames = 0;  // for the end-of-run report
   // The newest of our actions the weapon's trigger has played.
   std::optional<std::uint32_t> firstPersonAction;
   int firstPersonFireActions = 0;  // for the end-of-run report
@@ -1531,7 +1533,7 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
           // `OBF2_TRACE_FIRE`: the frames another soldier's weapon effect is on screen.
           static const bool traceFire = std::getenv("OBF2_TRACE_FIRE") != nullptr;
           const std::size_t before = withOthers.size();
-          fireEffects.collect(withOthers, false);
+          fireEffects.collect(withOthers, false, view);
           for (std::size_t i = before; traceFire && i < withOthers.size(); ++i) {
             const auto& m = withOthers[i].transform.m;
             std::fprintf(stderr, "fire effect frame %d: particle at %.2f %.2f %.2f, eye %.2f %.2f %.2f\n",
@@ -1551,6 +1553,20 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
         if (withOthers.empty()) withOthers = items;
         ownImpacts.draw(*remote, eye, view, frameStep, withOthers);
         toDraw = &withOthers;
+      }
+      // The effects' point lights (RendDX9.dll's effect lights, MeshRenderer::
+      // setEffectLights): our rounds' and the world's bundles'. The renderer
+      // takes four at most — ours; the original's count is not measured — so
+      // the nearest to the eye go first (ours; the engine's choice is not read).
+      if (remote != nullptr) {
+        effectLights.clear();
+        fireEffects.lights(effectLights);
+        worldView.effectLights(effectLights);
+        std::ranges::sort(effectLights, [&](const auto& a, const auto& b) {
+          return dot(a.position - eye, a.position - eye) < dot(b.position - eye, b.position - eye);
+        });
+        effectLightFrames += effectLights.empty() ? 0 : 1;
+        renderer->setEffectLights(effectLights);
       }
       // The specular is the one thing that depends on where the eye is.
       renderer->setCameraPosition(eye);
@@ -1675,7 +1691,7 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
         }
       }
       fireEffects.advance(frameStep);
-      fireEffects.collect(firstPersonItems, true);
+      fireEffects.collect(firstPersonItems, true, view);
       if (!firstPersonItems.empty()) {
         renderer->renderScene(*acquired, firstPersonItems,
                               obf2::app::firstPersonProjection(aspect) * view,
@@ -2334,8 +2350,10 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
                 firstPersonView.zoom().levels(),
                 firstPersonView.zoom().fov(), firstPersonView.zoomChanges());
   }
-  std::printf("  fire effects: %d rounds started them, %d particles, %d particle frames drawn\n",
-              fireEffects.roundsStarted(), fireEffects.particlesSpawned(), fireEffects.particleFrames());
+  std::printf("  fire effects: %d rounds started them, %d particles, %d particle frames drawn, %d sprite "
+              "runs, %d light frames; %d frames lit by effect lights\n",
+              fireEffects.roundsStarted(), fireEffects.particlesSpawned(), fireEffects.particleFrames(),
+              fireEffects.spriteRuns(), fireEffects.lightFrames(), effectLightFrames);
   firstPersonView.release(*renderer);
   fireEffects.release(*renderer);
   {

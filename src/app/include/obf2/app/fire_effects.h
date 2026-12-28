@@ -20,14 +20,17 @@
 // 1, COLORBLENDGRAPH 0). The muzzle flash itself is one of them
 // (`em_muzz_m4_3p` → `p_muzz_m4_3p`).
 //
-// Not here yet, and so not drawn: the bundle's `SpriteParticleSystem`
-// children (the M4's micro flashes and smoke puff), its `LightSource`, its
-// start sound, the emitters' physics (`noPhysics 0`: speed and spin), the
+// The bundle's `SpriteParticleSystem` children (the M4's micro flashes and
+// smoke puff) run through `particles::SpriteEmitter`, and its point
+// `LightSource` lights the world for its two frame updates (`lights`).
+//
+// Not here yet, and so not drawn: the bundle's start sound, the emitters' physics (`noPhysics 0`: speed and spin), the
 // `intensityOverTime` and `sizeOverTime` curves (taken as their default 1;
 // a template that sets one is logged), the alternate templates.
 #include <array>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -69,13 +72,18 @@ class FireEffects {
   // Where the owner's weapon stands this frame.
   void place(std::uint32_t owner, const Mat4& weaponWorld);
   void advance(float seconds);
-  // The live particles of the first-person pass or of the world's.
-  void collect(std::vector<gfx::MeshRenderer::DrawItem>& out, bool firstPerson) const;
+  // The live particles of the first-person pass or of the world's; `view` turns
+  // the sprites to the camera (both passes share it).
+  void collect(std::vector<gfx::MeshRenderer::DrawItem>& out, bool firstPerson, const Mat4& view);
+  // The point lights the rounds have on this frame.
+  void lights(std::vector<gfx::MeshRenderer::EffectLight>& out) const;
   void release(gfx::MeshRenderer& renderer);
 
   int roundsStarted() const { return roundsStarted_; }
   int particlesSpawned() const { return particlesSpawned_; }
   int particleFrames() const { return particleFrames_; }
+  int spriteRuns() const { return spriteRuns_; }
+  int lightFrames() const { return lightFrames_; }
 
  private:
   // `EmitterTemplate` (OpenBF2 TemplateLeaves.cpp, the constructor's defaults).
@@ -105,8 +113,48 @@ class FireEffects {
     gfx::GpuMesh mesh;
     bool ready = false;
   };
+  // A `SpriteParticleSystem` child of the bundle, with its quads.
+  struct SpriteLook {
+    particles::SpriteTemplate tmpl;
+    std::vector<gfx::GpuMesh> frames;  // one quad per atlas cell
+    // `isLocalSystem` (RendDX9.dll template vtable 0x1021f300, slot +0x114
+    // sets byte +0x21d): its particles live in the emitter's frame.
+    bool local = false;
+    bool showInFirstPerson = true, showInThirdPerson = true;
+  };
+  // A point `LightSource` child (the fields SmokeFlare reads, smoke_flare.h).
+  struct LightLook {
+    Mat4 offset = Mat4::identity();
+    Vec3f color{1, 1, 1};
+    float range2 = 0.0f;
+    float flicker = 0.0f;
+    bool autoOff = false;
+  };
   struct WeaponLook {
     std::vector<EmitterLook> emitters;
+    struct Sprite {
+      int look = -1;  // into spriteLooks_
+      Mat4 offset = Mat4::identity();  // its place in the bundle, times the bundle's in the weapon
+    };
+    std::vector<Sprite> sprites;
+    std::vector<LightLook> lights;
+  };
+  struct SpriteRun {
+    std::uint32_t owner = 0;
+    int look = -1;
+    Mat4 offset = Mat4::identity();
+    bool firstPerson = false;
+    Mat4 lastFrame = Mat4::identity();  // the emitter's frame at the last update
+    float lastStep = 0.0f;
+    std::unique_ptr<particles::SpriteTemplate> tmpl;  // turned into the world each update
+    std::unique_ptr<particles::SpriteEmitter> emitter;
+  };
+  struct LightRun {
+    std::uint32_t owner = 0;
+    const LightLook* look = nullptr;
+    bool on = false;
+    int updates = 0;
+    float range = 0.0f;
   };
   struct Emitter {
     std::uint32_t owner = 0;
@@ -126,6 +174,7 @@ class FireEffects {
 
   const WeaponLook& lookOf(const game::ObjectTemplate& weapon);
   int particleOf(const std::string& name);
+  int spriteOf(const game::ObjectTemplate& definition);
   void emit(Emitter& emitter);
 
   FileSystem* files_ = nullptr;
@@ -138,6 +187,15 @@ class FireEffects {
   std::map<std::uint32_t, Mat4> anchors_;
   std::vector<Emitter> emitters_;
   std::vector<Particle> live_;
+  std::vector<std::unique_ptr<SpriteLook>> spriteLooks_;
+  std::map<std::string, int> spriteIndex_;
+  std::vector<std::unique_ptr<SpriteRun>> sprites_;
+  std::vector<LightRun> lightRuns_;
+  std::vector<particles::SpriteDraw> scratch_;
+  std::uint32_t seed_ = 1;
+  std::uint32_t flickerSeed_ = 1;
+  int spriteRuns_ = 0;
+  int lightFrames_ = 0;
   particles::Random random_{1};
   int roundsStarted_ = 0;
   int particlesSpawned_ = 0;
