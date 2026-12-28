@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 
 namespace obf2::app {
 namespace {
@@ -57,6 +58,11 @@ swf::EndOfRound buildEndOfRound(const net::bf2::EndOfRoundInfo& summary, const E
     }
     return 0;
   };
+  const auto named = [&](swf::EndOfRound::Scorer& scorer, const std::string& name) {
+    scorer.name = name;
+    scorer.rank = rankOf(name);
+    scorer.isLocalPlayer = local != nullptr && !name.empty() && local->name == name;
+  };
 
   // The summary's text: keys without regard to case, an unknown key's value
   // used up. Times per kit and vehicle for players 0..8, types 0..6; only the
@@ -92,8 +98,29 @@ swf::EndOfRound buildEndOfRound(const net::bf2::EndOfRoundInfo& summary, const E
         key == std::string("t") + kind + std::to_string(type) + "p" + std::to_string(player)) {
       (kind == 'k' ? kitTimes : vehicleTimes)[player][type] = number;
     }
-    // The eleven awards (`ts`, `tsn`, `ss`, `ssn`, `cpc`, …) are not taken: the
-    // movie's awards page is not made yet.
+    // The eleven awards: `<stat>` the score, `<stat>n` the winner's name.
+    bool taken = false;
+    for (std::size_t a = 0; a < swf::kEndOfRoundAwardStats.size() && !taken; ++a) {
+      const std::string stat = swf::kEndOfRoundAwardStats[a];
+      if (key == stat) {
+        info.awards[a].score = number;
+        taken = true;
+      } else if (key == stat + "n") {
+        named(info.awards[a], value);
+        taken = true;
+      }
+    }
+    if (taken) continue;
+    // A kit's and a vehicle type's high scorer: sk<k>/skn<k>, sv<v>/svn<v>, 0..6.
+    if ((key.size() == 3 || key.size() == 4) && key[0] == 's' && (key[1] == 'k' || key[1] == 'v') &&
+        key.back() >= '0' && key.back() <= '6' && (key.size() == 3 || key[2] == 'n')) {
+      auto& leader = (key[1] == 'k' ? info.kitLeaders : info.vehicleLeaders)[static_cast<std::size_t>(key.back() - '0')];
+      if (key.size() == 3) {
+        leader.score = number;
+      } else {
+        named(leader, value);
+      }
+    }
   }
 
   // 0x49b399..0x49b4ef: the favourite kit and vehicle (strictly longer wins, so
@@ -152,7 +179,49 @@ swf::EndOfRound buildEndOfRound(const net::bf2::EndOfRoundInfo& summary, const E
       row.isLocalPlayer = local != nullptr && p == local;
       team.players.push_back(std::move(row));
     }
-    // The best squad (0x49b85f..0x49bb4e) is not built: its page is not made yet.
+    // 0x49b85f..0x49bb4e: the best squad — the highest summed score over the
+    // squads in id order from a floor of -10000, strictly greater, so the lowest
+    // id wins a tie; then its leader and its other members in score order.
+    std::map<int, int> squadScores;
+    for (const auto* p : sorted) {
+      if (p->team - 1 != i || p->squad == 0) continue;
+      squadScores[p->squad] += p->score ? p->score->score : 0;
+    }
+    int bestSquad = 0;
+    int bestScore = -10000;
+    for (const auto& [squad, sum] : squadScores) {
+      if (sum > bestScore) {
+        bestSquad = squad;
+        bestScore = sum;
+      }
+    }
+    const hud::ScoreboardPlayer* leader = nullptr;
+    for (const auto* p : sorted) {
+      if (p->team - 1 == i && p->squad == bestSquad &&
+          std::find(input.squadLeaders.begin(), input.squadLeaders.end(), p->index) != input.squadLeaders.end()) {
+        leader = p;
+      }
+    }
+    const std::string squadName = bestSquad > 0 && bestSquad < 10
+                                       ? input.squadNames[static_cast<std::size_t>(i)][static_cast<std::size_t>(bestSquad)]
+                                       : std::string();
+    // Without a leader or a squad the team keeps no best squad (the leader is
+    // tested first, then the squad's info).
+    if (bestSquad != 0 && leader != nullptr && !squadName.empty()) {
+      team.bestSquadName = squadName;
+      team.bestSquadScore = bestScore;
+      const auto scorer = [&](const hud::ScoreboardPlayer& p) {
+        swf::EndOfRound::Scorer s;
+        named(s, p.name);
+        s.score = p.score ? p.score->score : 0;
+        return s;
+      };
+      team.squadLeader = scorer(*leader);
+      for (const auto* p : sorted) {
+        if (p->team - 1 != i || p->squad != bestSquad || p == leader) continue;
+        team.squadMembers.push_back(scorer(*p));
+      }
+    }
   }
   return info;
 }

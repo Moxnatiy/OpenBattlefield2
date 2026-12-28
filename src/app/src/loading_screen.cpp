@@ -76,13 +76,19 @@ bool LoadingScreen::openMovie(FileSystem& files, engine::Engine& engine, const s
   return true;
 }
 
-void LoadingScreen::frame(gfx::Device& device, gfx::MeshRenderer& renderer, const char* saveTo) {
+void LoadingScreen::frame(gfx::Device& device, gfx::MeshRenderer& renderer, const char* saveTo,
+                          const Click* click) {
   if (!movie_.isOpen()) return;
   if (!device.pumpEvents()) closed_ = true;
 
   // The mouse to the movie, as the menu gives it (main_menu.cpp): a press on
   // this frame, its release on the next. Stage pixels from the window's own size.
-  const gfx::Device::InputState input = device.readInput();
+  gfx::Device::InputState input = device.readInput();
+  if (click != nullptr) {
+    input.mouseX = click->x;
+    input.mouseY = click->y;
+    input.clicked = true;
+  }
   int windowWidth = 0, windowHeight = 0;
   SDL_GetWindowSize(device.window(), &windowWidth, &windowHeight);
   if (windowWidth > 0 && windowHeight > 0) {
