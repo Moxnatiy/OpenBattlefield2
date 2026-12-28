@@ -1802,14 +1802,14 @@ struct RemoteWorld {
     const obf2::Vec3f pivot = ours.body.position + obf2::Vec3f{0.0f, physics.pivotHeight, 0.0f};
     std::printf("  ours  %d: pos %.4f %.4f %.4f vel %.4f %.4f %.4f acc %.4f %.4f %.4f fric %.4f "
                 "%.4f %.4f lin %.4f %.4f %.4f ground %d pose %d/%d sprint %d stamina %.3f "
-                "(off %.4f %.4f %.4f)\n",
+                "material %d (off %.4f %.4f %.4f)\n",
                 counter, pivot.x, pivot.y, pivot.z, ours.body.velocity.x, ours.body.velocity.y,
                 ours.body.velocity.z, ours.body.acceleration.x, ours.body.acceleration.y,
                 ours.body.acceleration.z, ours.body.friction.x, ours.body.friction.y,
                 ours.body.friction.z, ours.body.linearSpeed.x, ours.body.linearSpeed.y,
                 ours.body.linearSpeed.z, ours.body.onGround ? 1 : 0, ours.body.pose,
                 ours.body.requestedPose, ours.sprint.sprinting ? 1 : 0, ours.sprint.stamina,
-                pivot.x - s.position->x,
+                ours.body.contactMaterial, pivot.x - s.position->x,
                 pivot.y - s.position->y, pivot.z - s.position->z);
   }
 
