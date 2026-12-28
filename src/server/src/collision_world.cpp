@@ -426,6 +426,7 @@ void CollisionWorld::sphereContacts(const Vec3f& from, const Vec3f& motion, floa
       MeshContact contact;
       contact.material = tri->material;
       contact.worldMaterial = tri->worldMaterial;
+      contact.object = tri->object;
       if (resting) {
         if (!sphereTri(*tri, to, radius, contact.point, contact.normal, contact.depth)) continue;
         if (contact.depth > 0.0f) continue;
@@ -446,6 +447,7 @@ void CollisionWorld::sphereContacts(const Vec3f& from, const Vec3f& motion, floa
       MeshContact contact;
       contact.material = tri->material;
       contact.worldMaterial = tri->worldMaterial;
+      contact.object = tri->object;
       if (!movingSphereEdges(*tri, from, to, radius, contact.point, contact.normal, contact.depth,
                              contact.travel)) {
         continue;

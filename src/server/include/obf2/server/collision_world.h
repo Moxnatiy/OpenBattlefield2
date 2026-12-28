@@ -48,6 +48,7 @@ struct MeshContact {
   float travel = 0.0f;  // along the motion, past the surface
   std::uint16_t material = 0;
   std::optional<std::uint16_t> worldMaterial;
+  std::uint32_t object = 0;  // the triangle's owner (CollisionTriangle::object)
 };
 
 // One collision layer of an object's tree, in the root's space.
