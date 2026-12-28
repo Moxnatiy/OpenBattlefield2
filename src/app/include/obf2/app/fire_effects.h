@@ -69,6 +69,10 @@ class FireEffects {
   // occupant's `hasFirstPersonView`), which picks the emitters shown.
   void fire(std::uint32_t owner, const game::ObjectTemplate& weapon, const Mat4& weaponWorld,
             bool firstPerson);
+  // The weapon's muzzle in its own frame: the place of its first effect
+  // bundle that a round starts (`addTemplate e_muzz_m4` + `setPosition`).
+  // Nullopt when it has none.
+  std::optional<Mat4> muzzle(const game::ObjectTemplate& weapon);
   // Where the owner's weapon stands this frame.
   void place(std::uint32_t owner, const Mat4& weaponWorld);
   void advance(float seconds);
@@ -138,6 +142,7 @@ class FireEffects {
     };
     std::vector<Sprite> sprites;
     std::vector<LightLook> lights;
+    std::optional<Mat4> muzzle;
   };
   struct SpriteRun {
     std::uint32_t owner = 0;

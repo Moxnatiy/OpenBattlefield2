@@ -1193,6 +1193,21 @@ void WorldView::drawVehicle(const gfx::GpuMesh& model, std::uint16_t id, const M
   }
 }
 
+void WorldView::roundImpact(const game::ObjectTemplate& weapon, const Mat4& weaponAt) {
+  if (impacts_ == nullptr || fireEffects_ == nullptr) return;
+  // From the muzzle along the barrel: the weapon frame's dof (z). The
+  // original flies the round from the firearm (`FireComp::launchProjectile`)
+  // and its contact gives the point; ours is OwnImpacts' straight line, and
+  // which direction the round leaves by — the barrel's or the aim's with the
+  // deviation — is **not read** for another player's weapon.
+  const auto muzzle = fireEffects_->muzzle(weapon);
+  if (!muzzle) return;
+  const Mat4 at = weaponAt * *muzzle;
+  const Vec3f direction = normalize(transformDirection(at, {0.0f, 0.0f, 1.0f}));
+  impacts_->shot(*remote_, &weapon, transformPoint(at, {}), direction);
+  ++othersRoundsTraced_;
+}
+
 void WorldView::vehicleGuns(const VehicleParts& visuals, VehicleMotion& motion, std::uint16_t id,
                             const Mat4& transform, Vec3f eye, float step) {
   if (visuals.guns.empty()) return;
@@ -1252,6 +1267,7 @@ void WorldView::vehicleGuns(const VehicleParts& visuals, VehicleMotion& motion, 
       if (normalizeAssetPath(visuals.guns[g].templateName) != key) continue;
       const Mat4 frame = gunFrame(visuals.guns[g]);
       if (fireEffects_ != nullptr) fireEffects_->fire(ownerKey(g), *weapon, frame, false);
+      roundImpact(*weapon, frame);
       gunSound(id, weapon, transformPoint(frame, {}), eye, view_);
     }
   }
@@ -1901,7 +1917,10 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
           std::copy(std::begin(at.m), std::end(at.m), std::begin(bone.m));
           const Mat4 weaponAt = place * bone;
           const auto* weapon = roundOut ? weaponOut(*registry_, kitText, weaponItem) : nullptr;
-          if (weapon != nullptr) fireEffects_->fire(id, *weapon, weaponAt, false);
+          if (weapon != nullptr) {
+            fireEffects_->fire(id, *weapon, weaponAt, false);
+            roundImpact(*weapon, weaponAt);
+          }
           fireEffects_->place(id, weaponAt);
         }
         {
@@ -2082,7 +2101,8 @@ void WorldView::report() const {
               remote_->world.springUpdates(), springFrames_);
   if (bodyFrames_ > 0) {
     std::printf("  other soldiers' round messages sent to their weapons: %d\n", firedAnimations_);
-    std::printf("  vehicle guns' rounds shown: %d\n", vehicleRounds_);
+    std::printf("  vehicle guns' rounds shown: %d; other players' rounds traced to an impact: %d\n",
+                vehicleRounds_, othersRoundsTraced_);
     std::printf("  ragdoll bodies: %d frames drawn, %d with a particle through a face\n",
                 bodyFrames_, bodyFramesThroughFace_);
   }

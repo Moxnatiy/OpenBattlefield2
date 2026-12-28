@@ -60,3 +60,27 @@ frame:
 * the muzzle flash;
 * the cell's own sound (`setSoundTemplate`) beside the effect's sounds;
 * static receivers for projected marks.
+
+## Other players' rounds, and the ground (28 December)
+
+**Other players' rounds** now go through the same line. These are the rounds
+from other soldiers' weapons and from the vehicle guns.
+
+- The line starts at the weapon's muzzle. That point is the place of the first
+  effect bundle a round starts (`FireEffects::muzzle`).
+- It runs along the weapon frame's dof (z).
+- **Not read:** which direction another player's round leaves by, the barrel's
+  or the aim's with its deviation.
+
+**The ground is no longer silent.** A round into the terrain takes its surface
+material from the material map (`Level::materialAt`,
+`getMaterialInWorldCoords` PE 0x6a9070). Those are the same material numbers the
+soldier's friction takes from the map. The cell's effect and mark follow as for
+any surface; outside the map nothing is left.
+
+**Measured on the live server** (one 4000-frame `--watch-gunner` run):
+
+- 290 rounds from other players were traced to an impact;
+- the first terrain hits were material 4, which played `e_bhit_s_tarmac`;
+- the tank's rounds left debris and sparks where they landed, lit by the effect
+  lights.

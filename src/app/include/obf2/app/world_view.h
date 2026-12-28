@@ -30,6 +30,7 @@
 #include "obf2/app/crosshair.h"
 #include "obf2/app/engine_sound.h"
 #include "obf2/app/fire_effects.h"
+#include "obf2/app/own_impacts.h"
 #include "obf2/app/smoke_flare.h"
 #include "obf2/app/tinnitus_sound.h"
 #include "obf2/app/render_context.h"
@@ -101,6 +102,8 @@ class WorldView {
   // Where other soldiers' rounds start their weapons' effects (fire_effects.h);
   // the session owns it, because our own weapon starts them too.
   void setFireEffects(FireEffects* effects) { fireEffects_ = effects; }
+  // Where other soldiers' and the vehicle guns' rounds land (own_impacts.h).
+  void setImpacts(OwnImpacts* impacts) { impacts_ = impacts; }
   // `--watch-gunner`: the vehicle nearest `from` with a player in a seat that
   // has a weapon, kept while it stays so; where it was last drawn.
   std::optional<Vec3f> watchGunner(const Vec3f& from);
@@ -462,6 +465,8 @@ class WorldView {
                    Vec3f eye, int frame, float step, bool occupied, bool hull,
                    std::vector<gfx::MeshRenderer::DrawItem>& items);
   Mat4 vehicleTurretTransform(const TurretPiece& piece, std::uint16_t root) const;
+  // A round from another player's weapon standing at `weaponAt`: where it lands.
+  void roundImpact(const game::ObjectTemplate& weapon, const Mat4& weaponAt);
   // The guns' rounds while a seat's player fires: their effects and sound.
   void vehicleGuns(const VehicleParts& visuals, VehicleMotion& motion, std::uint16_t id,
                    const Mat4& transform, Vec3f eye, float step);
@@ -538,6 +543,8 @@ class WorldView {
   int bodyFrames_ = 0;
   int springFrames_ = 0;
   FireEffects* fireEffects_ = nullptr;
+  OwnImpacts* impacts_ = nullptr;
+  int othersRoundsTraced_ = 0;  // for `report`
   Mat4 view_ = Mat4::identity();  // this frame's view, for the guns' sounds
   int vehicleRounds_ = 0;         // for `report`
   std::uint16_t watchedVehicle_ = 0;

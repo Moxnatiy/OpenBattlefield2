@@ -171,6 +171,7 @@ const FireEffects::WeaponLook& FireEffects::lookOf(const game::ObjectTemplate& w
     // `setStartOnEffects` 0: message 0 starts it (EffectBundle::handleMessage).
     if (bundle->number("setStartOnEffects").value_or(0) != 0) continue;
     const Mat4 bundleAt = game::childTransform(child);
+    if (!look.muzzle) look.muzzle = bundleAt;
     for (const auto& part : bundle->children) {
       const auto* t = registry_->find(part.name);
       if (t != nullptr && t->className == "SpriteParticleSystem") {
@@ -281,6 +282,11 @@ void FireEffects::fire(std::uint32_t owner, const game::ObjectTemplate& weapon, 
     emitter.nextEmit = 0;
     emitter.done = false;
   }
+}
+
+std::optional<Mat4> FireEffects::muzzle(const game::ObjectTemplate& weapon) {
+  if (registry_ == nullptr) return std::nullopt;
+  return lookOf(weapon).muzzle;
 }
 
 void FireEffects::place(std::uint32_t owner, const Mat4& weaponWorld) {
