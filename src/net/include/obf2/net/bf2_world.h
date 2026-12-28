@@ -193,6 +193,24 @@ class WorldView {
     const auto found = vehicleEngines_.find(id);
     return found == vehicleEngines_.end() ? nullptr : &found->second;
   }
+  // A vehicle's springs as its records' SpringNetworkables left them
+  // (setNetUpdate, Linux 0x5e0080: applied at once, `predict` is empty), one
+  // per Spring member of the root group's descriptor in member order; a
+  // spring that has not moved since the vehicle was seen is `known = false`.
+  struct VehicleSpring {
+    bool known = false;
+    std::uint32_t tick = 0;
+    Vec3f position;    // the spring object's position in its parent
+    Vec3f deflection;  // PhysicsSpring's deflection, not used yet
+    float wheelSpin = 0;
+  };
+  const std::vector<VehicleSpring>* vehicleSprings(std::uint16_t id) const {
+    const auto found = vehicleSprings_.find(id);
+    return found == vehicleSprings_.end() ? nullptr : &found->second;
+  }
+  // How many spring updates with a position the world has applied: the
+  // end-of-run report's measure.
+  std::size_t springUpdates() const { return springUpdates_; }
   const SeatAim* seatAim(std::uint16_t id) const;
   const SeatAim* seatAimAt(std::uint16_t id, std::uint32_t tick) const;
   const SeatWeaponState* controlledSeatWeapon(std::uint16_t id, std::size_t slot = 0) const {
@@ -446,6 +464,9 @@ class WorldView {
   std::function<std::optional<SeatRotationLayout>(std::uint16_t)> seatRotationLayout_;
   std::map<std::uint16_t, std::deque<SeatAim>> seatAim_;
   std::map<std::uint16_t, VehicleEngine> vehicleEngines_;
+  std::map<std::uint16_t, std::vector<VehicleSpring>> vehicleSprings_;
+  std::size_t springUpdates_ = 0;
+  void applySprings(std::uint16_t id, std::uint32_t tick, const std::vector<SpringNetState>& springs);
   std::uint16_t weaponSeat_ = 0;
   std::uint32_t seatWeaponTick_ = 0;
   std::array<std::optional<SeatWeaponState>, 2> seatWeapons_;

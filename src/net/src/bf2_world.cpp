@@ -88,6 +88,26 @@ void WorldView::eraseSeatAim(std::uint16_t object) {
   });
 }
 
+// SpringNetworkable::setNetUpdate's apply (Linux 0x5e0080, OpenBF2): with the
+// bit set, `setRelativePosition` and the physics spring's deflection at once;
+// without it the spring keeps where it was.
+void WorldView::applySprings(std::uint16_t id, std::uint32_t tick, const std::vector<SpringNetState>& springs) {
+  if (springs.empty()) return;
+  auto& kept = vehicleSprings_[id];
+  if (kept.size() < springs.size()) kept.resize(springs.size());
+  for (std::size_t i = 0; i < springs.size(); ++i) {
+    const auto& net = springs[i];
+    if (!net.present) continue;
+    auto& spring = kept[i];
+    spring.known = true;
+    spring.tick = tick;
+    spring.position = net.position;
+    spring.deflection = net.deflection;
+    if (net.wheelSpin) spring.wheelSpin = *net.wheelSpin;
+    ++springUpdates_;
+  }
+}
+
 void WorldView::applySeatRotations(std::uint16_t id, SeatRotationLayout layout, std::uint32_t tick,
                                   const std::vector<SeatRotation>& rotations, bool controlled) {
   auto& samples = seatAim_[id];
@@ -449,6 +469,7 @@ void WorldView::feedEvents(const std::vector<Event>& events, Clock::time_point n
       destroyed_.insert(*event.destroyObject);
       eraseSeatAim(*event.destroyObject);
       vehicleEngines_.erase(*event.destroyObject);
+      vehicleSprings_.erase(*event.destroyObject);
       objects_.erase(*event.destroyObject);
       infantryOwners_.erase(*event.destroyObject);
       kitOf_.erase(*event.destroyObject);
@@ -563,8 +584,11 @@ void WorldView::feedGhosts(std::span<const std::byte> packet) {
         if (object != objects_.end() && vehicleArmor_) {
           if (const auto armor = vehicleArmor_(object->second.templateId)) {
             std::optional<TankWeaponState> tank;
-            if (const auto rotations = readTankTurretRotations(packet, *control, *armor, &tank, layout->bundles, layout->members)) {
+            std::vector<SpringNetState> springs;
+            if (const auto rotations = readTankTurretRotations(packet, *control, *armor, &tank, layout->bundles,
+                                                               layout->members, &springs)) {
               applySeatRotations(id, *layout, header->time, *rotations, true);
+              applySprings(id, header->time, springs);
               if (tank) weapons = {tank->cannon, tank->hasCoaxial ? std::optional(tank->coaxial) : std::nullopt};
             }
           }
@@ -607,9 +631,11 @@ void WorldView::feedGhosts(std::span<const std::byte> packet) {
           if (object != objects_.end() && vehicleArmor_) {
             if (const auto armor = vehicleArmor_(object->second.templateId)) {
               std::vector<EngineNetState> engines;
+              std::vector<SpringNetState> springs;
               if (const auto rotations = readTankTurretRotations(packet, record, *armor, layout->bundles,
-                                                                 layout->members, &engines)) {
+                                                                 layout->members, &engines, &springs)) {
                 applySeatRotations(record.networkId, *layout, header->time, *rotations, false);
+                applySprings(record.networkId, header->time, springs);
                 if (!engines.empty()) {
                   // setNetUpdate's apply (Linux 0x5ca4a4…0x5ca660).
                   const auto& net = engines.front();

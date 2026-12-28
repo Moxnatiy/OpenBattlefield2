@@ -841,6 +841,26 @@ struct DescriptorMember {
   bool springExtra = false;      // SpringNetworkable +0x74
 };
 
+// One SpringNetworkable update (`SpringNetworkable::setNetUpdate`, Linux
+// 0x5e0080; docs/functions/network-events.md, "Engine and Spring
+// networkables"). One bit says whether anything follows; the server sets it
+// only when the spring object moved in its parent (`updateStateMask`, Linux
+// 0x5dfe80: the transform's translation against the previous record's).
+struct SpringNetState {
+  bool present = false;
+  // The spring object's position in its parent (its absolute one when it has
+  // none): high-compressed at 0.002 against zero. The client applies it at
+  // once with `setRelativePosition` — `predict` is empty — so a wheel's
+  // suspension is this position.
+  Vec3f position;
+  // PhysicsSpring's deflection vector, the same packing. Not used yet.
+  Vec3f deflection;
+  // With `springExtra`: the wheel's spin, 16 bits mapped to −256..256 (a
+  // quantum of 1/65535 or less reads 0), applied to the physics spring at
+  // once. Not used yet.
+  std::optional<float> wheelSpin;
+};
+
 // One EngineNetworkable update (`EngineNetworkable::setNetUpdate`, Linux
 // 0x5c9bd0; docs/functions/network-events.md, "Engine and Spring
 // networkables"). A field is set only when its mask bit was; the engine
@@ -873,11 +893,13 @@ std::optional<std::vector<SeatRotation>> readSeatRotations(
 std::optional<std::vector<SeatRotation>> readTankTurretRotations(
     std::span<const std::byte> packet, const GhostRecord& record, const VehicleArmor& armor,
     unsigned bundles = 2, std::span<const DescriptorMember> members = {},
-    std::vector<EngineNetState>* engines = nullptr);
+    std::vector<EngineNetState>* engines = nullptr, std::vector<SpringNetState>* springs = nullptr);
+// `springs` gets one entry per Spring member of a cut that ended on the
+// record's last bit, in member order; empty otherwise.
 std::optional<std::vector<SeatRotation>> readTankTurretRotations(
     std::span<const std::byte> packet, const ControlObjectState& control, const VehicleArmor& armor,
     std::optional<TankWeaponState>* weapons = nullptr, unsigned bundles = 2,
-    std::span<const DescriptorMember> members = {});
+    std::span<const DescriptorMember> members = {}, std::vector<SpringNetState>* springs = nullptr);
 
 std::optional<SimpleObjectState> readSimpleObjectState(BitReader& reader, const Vec3f& reference);
 std::optional<int> readVehicleHealth(std::span<const std::byte> packet,

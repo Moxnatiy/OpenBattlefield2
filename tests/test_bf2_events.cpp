@@ -695,6 +695,48 @@ static void testEngineNetworkable() {
   CHECK(engines.empty());
 }
 
+// SpringNetworkable::setNetUpdate (Linux 0x5e0080): a spring that did not move
+// is one 0 bit; one that did carries its position and deflection at 0.002 and,
+// with the extra field, the spin (2t/65535 − 1) × 256.
+static void testSpringNetworkable() {
+  using namespace obf2::net;
+  using namespace obf2::net::bf2;
+  std::array<std::byte, 64> data{};
+  BitWriter writer(data);
+  writer.writeBits(0, 1);  // stands for the record's SimpleObject part
+  writer.writeBits(0, 1);  // spring 1: not moved
+  writer.writeBits(1, 1);  // spring 2: moved
+  writer.writeHighCompressedVector({0.8f, -0.3f, 1.5f}, {}, 0.002f);
+  writer.writeHighCompressedVector({0.0f, -0.1f, 0.0f}, {}, 0.002f);
+  writer.writeBits(1, 1);      // the extra field is there
+  writer.writeBits(49151, 16); // 2·49151/65535 − 1 ≈ 0.5 → 128
+  GhostRecord record;
+  record.kind = 1;
+  record.readBits = 1;
+  record.payloadBits = static_cast<std::uint32_t>(writer.bitPosition());
+  DescriptorMember plain;
+  plain.kind = DescriptorMember::Kind::Spring;
+  DescriptorMember extra = plain;
+  extra.springExtra = true;
+  const std::array members{plain, extra};
+  std::vector<SpringNetState> springs;
+  CHECK(readTankTurretRotations(data, record, {1000, 1000}, 2, members, nullptr, &springs).has_value());
+  CHECK_EQ(springs.size(), std::size_t{2});
+  if (springs.size() == 2) {
+    CHECK(!springs[0].present);
+    CHECK(springs[1].present);
+    CHECK(std::abs(springs[1].position.x - 0.8f) < 0.002f);
+    CHECK(std::abs(springs[1].position.y + 0.3f) < 0.002f);
+    CHECK(std::abs(springs[1].position.z - 1.5f) < 0.002f);
+    CHECK(std::abs(springs[1].deflection.y + 0.1f) < 0.002f);
+    CHECK(springs[1].wheelSpin && std::abs(*springs[1].wheelSpin - 128.0f) < 0.01f);
+  }
+  // One bit short: the cut fails and no spring state is kept.
+  record.payloadBits -= 1;
+  readTankTurretRotations(data, record, {1000, 1000}, 2, members, nullptr, &springs);
+  CHECK(springs.empty());
+}
+
 static void testControlledTankTurretAndAmmo() {
   using namespace obf2::net;
   using namespace obf2::net::bf2;
@@ -752,6 +794,7 @@ TEST_MAIN({
   testRetailServerAllowsExternalViews();
   testT90TurretInRetailGhost();
   testEngineNetworkable();
+  testSpringNetworkable();
   testControlledTankTurretAndAmmo();
   testTurretAnglesInGhostAndControlledState();
   testFaavControlledWeaponSync();
