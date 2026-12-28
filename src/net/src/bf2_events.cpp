@@ -861,6 +861,39 @@ std::optional<ServerInfoHead> parseServerInfo(std::span<const std::byte> block) 
   if (!content || !voting) return head;
   head.contentChecking = *content == 1;
   head.votingEnabled = *voting == 1;
+  // The tail; any field missing leaves `settings` absent.
+  bool ok = true;
+  const auto flag = [&]() {
+    const auto v = bit();
+    ok = ok && v.has_value();
+    return v.value_or(0) == 1;
+  };
+  const auto number = [&]() {
+    const auto sign = reader.readBits(1);
+    const auto magnitude = reader.readBits(31);
+    ok = ok && sign && magnitude;
+    const int m = static_cast<int>(magnitude.value_or(0));
+    return sign.value_or(0) == 1 ? -m : m;
+  };
+  ServerInfoHead::Settings s;
+  const auto needed = reader.readBits(16);
+  ok = ok && needed.has_value();
+  s.numPlayersNeededToStart = static_cast<int>(needed.value_or(0));
+  s.friendlyFireWithMines = flag();
+  s.teamVoteOnly = flag();
+  s.noVehicles = flag();
+  s.alwaysTrue = flag();
+  s.roundsPerMap = number();
+  s.spawnTime = number();
+  s.timeLimit = number();
+  s.ticketRatio = number();
+  s.teamRatioPercent = number();
+  s.autoBalanceTeam = flag();
+  s.useGlobalUnlocks = flag();
+  s.coopBotRatio = number();
+  s.coopBotCount = number();
+  s.coopBotDifficulty = number();
+  if (ok) head.settings = s;
   return head;
 }
 

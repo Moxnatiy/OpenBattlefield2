@@ -584,8 +584,8 @@ on `--connect` (docs/functions/end-of-round.md): the server's summary becomes th
 engine's end-of-round record (`setEndOfRoundInfo` 0x4994c0, `app/end_of_round`),
 shown after the summary's delay until the map changes — the score list, the
 winner, the round results, the top players, the best squads and the awards are
-on screen with the server's scores; the server's settings page (`eorsinfo`) and
-the rounds won are not made. Not done: the tables for the other
+on screen with the server's scores, and the server's settings from its block 0;
+the server browser's record (the co-op bot rows) is not kept. Not done: the tables for the other
 sixteen objects (the approach is known and mechanical), what `c_GIMenu`
 and `c_GIEscape` do in the game, the screens other than singleplayer, and
 the chevrons on `PLAY NOW` — the movie never asks for

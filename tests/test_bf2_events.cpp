@@ -439,7 +439,7 @@ static void testSquadEventsAndServerInfo() {
   const auto leader = obf2::net::bf2::readEvent(reader);
   CHECK(leader && leader->type == 28u);
 
-  std::vector<std::byte> block(64);
+  std::vector<std::byte> block(128);
   obf2::net::BitWriter info(block);
   const std::string game = "OpenBF2 reference";
   info.writeBits(static_cast<std::uint32_t>(game.size()), 16);
@@ -456,6 +456,37 @@ static void testSquadEventsAndServerInfo() {
       obf2::net::bf2::parseServerInfo(std::span<const std::byte>(block.data(), info.byteSize()));
   CHECK(head && head->gameName == game && head->voipEnabled == true &&
         head->votingEnabled == true);
+  // The block ends at voting: no settings.
+  CHECK(head && !head->settings);
+
+  // The tail (`ServerInfo::updateFromDataBlock`'s order): players needed, four
+  // flags, five signed numbers, two flags, three signed numbers.
+  info.writeBits(2, 16);
+  for (const unsigned flag : {0u, 1u, 0u, 1u}) info.writeBits(flag, 1);
+  const auto signedNumber = [&info](int v) {
+    info.writeBits(v < 0 ? 1 : 0, 1);
+    info.writeBits(static_cast<std::uint32_t>(v < 0 ? -v : v), 31);
+  };
+  for (const int v : {99, 15, 2700, 100, -20}) signedNumber(v);
+  info.writeBits(1, 1);
+  info.writeBits(0, 1);
+  for (const int v : {50, 32, 2}) signedNumber(v);
+  CHECK(info.ok());
+  const auto full =
+      obf2::net::bf2::parseServerInfo(std::span<const std::byte>(block.data(), info.byteSize()));
+  CHECK(full && full->settings);
+  if (full && full->settings) {
+    const auto& s = *full->settings;
+    CHECK_EQ(s.numPlayersNeededToStart, 2);
+    CHECK(s.teamVoteOnly && !s.noVehicles && s.alwaysTrue);
+    CHECK_EQ(s.roundsPerMap, 99);
+    CHECK_EQ(s.spawnTime, 15);
+    CHECK_EQ(s.timeLimit, 2700);
+    CHECK_EQ(s.teamRatioPercent, -20);
+    CHECK(s.autoBalanceTeam && !s.useGlobalUnlocks);
+    CHECK_EQ(s.coopBotCount, 32);
+    CHECK_EQ(s.coopBotDifficulty, 2);
+  }
 }
 
 // A simple object's head (`readSimpleObjectState`): the rotation behind an

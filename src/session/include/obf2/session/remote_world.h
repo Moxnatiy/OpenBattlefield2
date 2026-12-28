@@ -526,6 +526,8 @@ struct RemoteWorld {
   std::string serverName;  // block 0's game name (`parseServerInfo`)
   std::vector<std::string> serverWelcome;
   bool votingEnabled = false;
+  // Block 0's settings (rounds per map, spawn time, ratios, the co-op bots).
+  std::optional<net::bf2::ServerInfoHead::Settings> serverSettings;
   std::string serverHost;
   int serverPort = 0;
   int serverSize = 0;
@@ -2621,9 +2623,18 @@ struct RemoteWorld {
                   serverName = head->gameName;
                   serverWelcome = head->welcome;
                   votingEnabled = head->votingEnabled.value_or(false);
+                  serverSettings = head->settings;
                   std::printf("  server: name '%s', welcome lines %zu, voting %s\n",
                               serverName.c_str(), serverWelcome.size(),
                               head->votingEnabled ? (*head->votingEnabled ? "on" : "off") : "?");
+                  if (const auto& s = head->settings) {
+                    std::printf("  server settings: rounds per map %d, spawn time %d s, time limit %d s, "
+                                "ticket ratio %d, team ratio %d, auto-balance %d, global unlocks %d, "
+                                "no vehicles %d, co-op bots %d%% %d at %d\n",
+                                s->roundsPerMap, s->spawnTime, s->timeLimit, s->ticketRatio,
+                                s->teamRatioPercent, s->autoBalanceTeam, s->useGlobalUnlocks, s->noVehicles,
+                                s->coopBotRatio, s->coopBotCount, s->coopBotDifficulty);
+                  }
                 }
               }
               if (done && seenBlocks.insert(done->first).second) {
