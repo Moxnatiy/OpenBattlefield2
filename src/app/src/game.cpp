@@ -717,6 +717,7 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
   std::vector<obf2::gfx::MeshRenderer::DrawItem> firstPersonItems;
   std::vector<obf2::gfx::MeshRenderer::EffectLight> effectLights;
   int effectLightFrames = 0;  // for the end-of-run report
+  int gunRoundsSeen = 0, gunShotFrames = 0, gunShotsTaken = 0;  // --screenshot-on-gun
   // The newest of our actions the weapon's trigger has played.
   std::optional<std::uint32_t> firstPersonAction;
   int firstPersonFireActions = 0;  // for the end-of-run report
@@ -1336,6 +1337,14 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
     // metres from the nearest other soldier, at a fixed bearing, and looks at his
     // chest — so a screenshot shows how other players are drawn without anyone
     // having to be found by hand.
+    // `--watch-gunner`: the same, beside a vehicle a player mans a gun of, far
+    // enough out to see a hull whole.
+    if (args.watchGunner && remote != nullptr) {
+      if (const auto at = worldView.watchGunner(remoteSoldier ? *remoteSoldier : eye)) {
+        lookTarget = *at + obf2::Vec3f{0.0f, 1.5f, 0.0f};
+        eye = *at + obf2::Vec3f{9.0f, 4.0f, 9.0f};
+      }
+    }
     if (args.watchSoldier && remote != nullptr) {
       const std::uint16_t watched =
           worldView.watchSoldier(remoteSoldier ? *remoteSoldier : eye);
@@ -1374,7 +1383,7 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
     // Our fall: the man-down view while incapacitated, the death camera once dead
     // (obf2/app/death_view.h). Without it the frame froze where he fell.
     std::optional<obf2::app::DeathView::View> deathFrame;
-    if (remote != nullptr && !args.watchSoldier && !args.camera) {
+    if (remote != nullptr && !args.watchSoldier && !args.watchGunner && !args.camera) {
       obf2::app::DeathView::Input deathInput;
       deathInput.dt = frameStep;
       deathInput.spawned = remote->playerSpawned;
@@ -1455,9 +1464,9 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
     // Man down the soldier camera stays (its field of view with it); dead, the
     // free camera's (`FreeCamera::getActiveFOV`, mode 6: its `defaultFoV` — not
     // read, the 1.05 below).
-    const bool throughSoldier = soldierFov.has_value() && !args.camera && !args.watchSoldier &&
+    const bool throughSoldier = soldierFov.has_value() && !args.camera && !args.watchSoldier && !args.watchGunner &&
                                 !deathView.dead();
-    const bool throughVehicle = vehicleFov.has_value() && !args.camera && !args.watchSoldier;
+    const bool throughVehicle = vehicleFov.has_value() && !args.camera && !args.watchSoldier && !args.watchGunner;
     const float fieldOfView =
         throughVehicle ? obf2::app::aspectFieldOfView(*vehicleFov, 1.0f / aspect)
         : throughSoldier ? obf2::app::aspectFieldOfView(*soldierFov, 1.0f / aspect) : 1.05f;
@@ -1583,7 +1592,7 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
       firstPersonItems.clear();
       // Not while down: the body is a ragdoll and the camera is no longer the
       // first-person one (`applyCameraAnimation`'s ragdoll branch).
-      if (remote != nullptr && remote->playerSpawned && remoteSoldier && !args.watchSoldier &&
+      if (remote != nullptr && remote->playerSpawned && remoteSoldier && !args.watchSoldier && !args.watchGunner &&
           !deathFrame) {
         const auto soldier = remote->world.objects().find(remote->ourSoldier);
         const std::string* soldierName =
@@ -2273,6 +2282,20 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
     const std::string* shotHere = nullptr;
     for (const auto& [at, file] : args.screenshotAt) {
       if (at == frame) shotHere = &file;
+    }
+    // `--screenshot-on-gun`: three frames from each vehicle round shown.
+    std::string gunShot;
+    if (!args.screenshotOnGun.empty() && remote != nullptr && gunShotsTaken < 24) {
+      if (worldView.vehicleRounds() != gunRoundsSeen) {
+        gunRoundsSeen = worldView.vehicleRounds();
+        gunShotFrames = 3;
+      }
+      if (gunShotFrames > 0 && shotHere == nullptr) {
+        --gunShotFrames;
+        ++gunShotsTaken;
+        gunShot = args.screenshotOnGun + std::to_string(frame) + ".bmp";
+        shotHere = &gunShot;
+      }
     }
     if (shotHere != nullptr) {
       if (device->submitAndSave(*acquired, shotHere->c_str(), &error)) {

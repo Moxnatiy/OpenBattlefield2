@@ -69,6 +69,8 @@ Args parseArgs(int argc, char** argv) {
       args.watchSoldier = true;
       args.watchRagdoll = true;
     }
+    else if (flag == "--watch-gunner") args.watchGunner = true;
+    else if (flag == "--screenshot-on-gun" && i + 1 < argc) args.screenshotOnGun = argv[++i];
     else if (flag == "--watch-seated") {
       args.watchSoldier = true;
       args.watchSeated = true;

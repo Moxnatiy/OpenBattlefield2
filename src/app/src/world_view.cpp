@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <numbers>
 
 #include "obf2/core/path.h"
 #include "obf2/game/lod_switch.h"
+#include "obf2/game/weapon_fire.h"
 #include "obf2/game/object_mesh.h"
 #include "obf2/game/scene.h"
 #include "obf2/game/soldier_model.h"
@@ -776,6 +778,12 @@ const gfx::GpuMesh* WorldView::uploadVehicleParts(mesh::RenderMesh mesh, const s
             registry_->find(part.templateName)->number("automaticYawStabilization").value_or(0) != 0});
       }
     }
+    // A weapon anywhere in the tree, for its rounds' effects.
+    if (!cockpit && part.className == "GenericFireArm") {
+      std::vector<TurretJoint> joints;
+      for (const auto& node : ancestry) joints.push_back(node.second);
+      visuals.guns.push_back({part.templateName, TurretPiece{nullptr, std::move(joints), part.transform}});
+    }
     // cockpitSubGeom selects a replacement hull, not a frozen turret:
     // USTNK_M1A2.tweak places both the gun and the driver's view beneath the
     // authored RotationalBundle hierarchy in first person too.
@@ -949,7 +957,7 @@ const gfx::GpuMesh* WorldView::uploadVehicleParts(mesh::RenderMesh mesh, const s
     }
   }
   if (chassis && (!visuals.wheels.empty() || !visuals.turretPieces.empty() ||
-                  !visuals.steeringPieces.empty() || visuals.hasEngine)) {
+                  !visuals.steeringPieces.empty() || visuals.hasEngine || !visuals.guns.empty())) {
     const auto loaded = [&](std::size_t slot) { return visuals.engineVoices[slot].sample.empty() ? "-" : "loaded"; };
     std::printf("  %s: %zu separate wheels, %zu steering parts, %zu turret parts, engine %s "
                 "(idle %s, rpm1 %s, rpm2 %s)\n",
@@ -1067,6 +1075,7 @@ void WorldView::drawVehicle(const gfx::GpuMesh& model, std::uint16_t id, const M
   for (const auto& piece : visuals.turretPieces) {
     items.emplace_back(piece.mesh, transform * vehicleTurretTransform(piece, id));
   }
+  vehicleGuns(visuals, motion, id, transform, eye, step);
 
   // Retail's EngineSound (docs/functions/engine-sound.md). The engine is on
   // while EngineBase +0x2c8 is set (EngineBase::handleMessage 0x6300cd,
@@ -1180,6 +1189,70 @@ void WorldView::drawVehicle(const gfx::GpuMesh& model, std::uint16_t id, const M
     SDL_SetAudioStreamFrequencyRatio(stream, soundPitch(voice.pitch, voice.pitchEnvelope, x, 0));
     if (SDL_GetAudioStreamQueued(stream) < static_cast<int>(voice.sample.size() / 2)) {
       SDL_PutAudioStreamData(stream, voice.sample.data(), static_cast<int>(voice.sample.size()));
+    }
+  }
+}
+
+void WorldView::vehicleGuns(const VehicleParts& visuals, VehicleMotion& motion, std::uint16_t id,
+                            const Mat4& transform, Vec3f eye, float step) {
+  if (visuals.guns.empty()) return;
+  const std::string* name = remote_->objectTemplateName(id);
+  if (name == nullptr) return;
+  const auto& seats = seatsOf(*name);
+  const auto gunFrame = [&](const VehicleParts::Gun& gun) {
+    return transform * vehicleTurretTransform(gun.place, id);
+  };
+  // Each gun's effects follow it (the owner key: the vehicle's id and the
+  // gun's index in the tree).
+  const auto ownerKey = [&](std::size_t gun) {
+    return 0x01000000u | (static_cast<std::uint32_t>(id) << 8) | static_cast<std::uint32_t>(gun & 0xff);
+  };
+  if (fireEffects_ != nullptr) {
+    for (std::size_t g = 0; g < visuals.guns.size(); ++g) fireEffects_->place(ownerKey(g), gunFrame(visuals.guns[g]));
+  }
+  for (const auto& seat : seats) {
+    if (seat.index < 0 || static_cast<std::size_t>(seat.index) >= motion.guns.size() || seat.weapons.empty()) continue;
+    const auto* weapon = registry_->find(seat.weapons.front());
+    if (weapon == nullptr) continue;
+    auto& gun = motion.guns[static_cast<std::size_t>(seat.index)];
+    if (!gun.ready) {
+      gun.fire.setWeapon(game::fireOf(*weapon));
+      gun.ammo.setWeapon(game::ammoOf(*weapon));
+      gun.ready = true;
+    }
+    // The seat's player firing: his player's firing state (0x40,
+    // `setFiringState`) taken as the trigger held, as for a soldier — **inferred**.
+    // Weapon 0 of the seat (VehicleHudComp::getGuiIndex, Linux 0x5bf4c0, takes
+    // it first). The components run on their own ticks whatever the state, so
+    // the rate and the reload hold across a trigger let go.
+    const auto seatObject = static_cast<std::uint16_t>(id + seat.index);
+    const net::bf2::RemotePlayer* firer = remote_->world.ownerOf(seatObject);
+    const bool held = firer != nullptr && firer->object == seatObject && firer->firing.value_or(false);
+    gun.pending += step;
+    bool round = false;
+    while (gun.pending >= 1.0f / 30.0f) {
+      gun.pending -= 1.0f / 30.0f;
+      ++gun.tick;
+      gun.ammo.update(gun.tick);
+      if (gun.fire.tick(gun.tick, held, gun.ammo.canFire())) {
+        gun.ammo.onRound(gun.tick);
+        round = true;
+      }
+    }
+    if (!round) continue;
+    ++vehicleRounds_;
+    static const bool traceFire = std::getenv("OBF2_TRACE_FIRE") != nullptr;
+    if (traceFire) {
+      std::fprintf(stderr, "vehicle gun round: vehicle %u seat %d %s at %.2f %.2f %.2f, eye %.2f %.2f %.2f\n", id,
+                   seat.index, weapon->name.c_str(), transform.m[12], transform.m[13], transform.m[14], eye.x,
+                   eye.y, eye.z);
+    }
+    const auto key = normalizeAssetPath(seat.weapons.front());
+    for (std::size_t g = 0; g < visuals.guns.size(); ++g) {
+      if (normalizeAssetPath(visuals.guns[g].templateName) != key) continue;
+      const Mat4 frame = gunFrame(visuals.guns[g]);
+      if (fireEffects_ != nullptr) fireEffects_->fire(ownerKey(g), *weapon, frame, false);
+      gunSound(id, weapon, transformPoint(frame, {}), eye, view_);
     }
   }
 }
@@ -1432,6 +1505,7 @@ void WorldView::collectFlags(std::vector<gfx::MeshRenderer::DrawItem>& out, cons
 void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame,
                         float frameStep, const Vec3f& eye, const Mat4& view) {
   if (!boxesReady_ || remote_ == nullptr) return;
+  view_ = view;
   showDetonations(eye, view, frameStep);
   collectFlags(out, eye, frameStep);
   const bool tracing = frame >= options_.traceFrom && frame < options_.traceFrom + options_.traceFrames;
@@ -1865,6 +1939,44 @@ void WorldView::effectLights(std::vector<gfx::MeshRenderer::EffectLight>& out) c
   for (const auto& [name, effect] : cellEffects_) effect.lights(out);
 }
 
+std::optional<Vec3f> WorldView::watchGunner(const Vec3f& from) {
+  const auto& objects = remote_->world.objects();
+  const auto armedAndManned = [&](std::uint16_t id) {
+    const auto object = objects.find(id);
+    if (object == objects.end()) return false;
+    const std::string* name = remote_->objectTemplateName(id);
+    if (name == nullptr) return false;
+    for (const auto& seat : seatsOf(*name)) {
+      if (seat.weapons.empty()) continue;
+      const auto seatObject = static_cast<std::uint16_t>(id + seat.index);
+      const auto* player = remote_->world.ownerOf(seatObject);
+      if (player != nullptr && player->object == seatObject) return true;
+    }
+    return false;
+  };
+  if (watchedVehicle_ == 0 || !armedAndManned(watchedVehicle_)) {
+    watchedVehicle_ = 0;
+    float nearest = 1e9f;
+    for (const auto& [id, object] : objects) {
+      if (object.netClass == net::bf2::GhostClass::Soldier || !armedAndManned(id)) continue;
+      const float away = length(object.position - from);
+      if (away < nearest) {
+        nearest = away;
+        watchedVehicle_ = id;
+      }
+    }
+    if (watchedVehicle_ != 0) {
+      const std::string* name = remote_->objectTemplateName(watchedVehicle_);
+      std::printf("  watching vehicle %u (%s)\n", watchedVehicle_, name ? name->c_str() : "?");
+    }
+  }
+  if (watchedVehicle_ == 0) return std::nullopt;
+  if (const auto drawn = vehicleDrawTransforms_.find(watchedVehicle_); drawn != vehicleDrawTransforms_.end()) {
+    return transformPoint(drawn->second, {});
+  }
+  return objects.at(watchedVehicle_).position;
+}
+
 std::uint16_t WorldView::watchSoldier(const Vec3f& from) {
   // The camera holds on to **one** soldier. Taking the nearest every frame made it
   // jump from one to another as they passed each other, which reads as the watched
@@ -1970,6 +2082,7 @@ void WorldView::report() const {
               remote_->world.springUpdates(), springFrames_);
   if (bodyFrames_ > 0) {
     std::printf("  other soldiers' round messages sent to their weapons: %d\n", firedAnimations_);
+    std::printf("  vehicle guns' rounds shown: %d\n", vehicleRounds_);
     std::printf("  ragdoll bodies: %d frames drawn, %d with a particle through a face\n",
                 bodyFrames_, bodyFramesThroughFace_);
   }

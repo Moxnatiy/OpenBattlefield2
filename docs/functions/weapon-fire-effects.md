@@ -171,6 +171,38 @@ The two particles differ:
   - **The light was not checked on screen.** At 2 m range, its effect on a frame
     was not isolated.
 
+## Vehicle guns (28 December)
+
+- `uploadVehicleParts` keeps every `GenericFireArm` in the vehicle's tree, with
+  the turret joints above it and its rest place.
+- Every frame, `WorldView::vehicleGuns` runs each armed seat's weapon 0 on that
+  seat's player's firing state (the player's 0x40):
+  - `VehicleHudComp::getGuiIndex` (Linux 0x5bf4c0) takes weapon 0 first.
+  - The seat's object is the vehicle's id plus the seat's index.
+  - The weapon runs its own components at the 1/30 tick:
+    - `game::WeaponFire`: the rate, and the rule that a single-fire weapon fires
+      on a press only (`fire.addFireRate 0` for the tank guns);
+    - `game::WeaponAmmo`: the magazine and the reload (`ammo.magSize 1`,
+      `autoReload 1` for the M1A2 and the T-90).
+  - That the firing state is the trigger is **inferred**, as it is for soldiers.
+  - The first version reset a plain clock whenever that state dropped, and a
+    tank fired twice in six frames. With the components, an M1A2 or a T-90
+    fires about every six seconds.
+- A round starts the gun's effects (`e_muzz_tank` and others) on the gun's frame
+  this frame: the hull × the networked turret angles × the gun's rest place.
+  It also plays the gun's `…fire3p…` sound (`gunSound`).
+- **Checked live** with `--watch-gunner --screenshot-on-gun`:
+  - a bot's T-90: the flash and glow stand at the end of the barrel, turned with
+    the networked turret;
+  - one run counted eight rounds in 5000 frames.
+- **Not done:**
+  - our own vehicle's guns (our seat's rounds come only through the server's
+    firing state);
+  - the first-person variants inside a vehicle;
+  - the magazines a ghost's gun runs out of (it can run dry on a long life,
+    because the server's ammunition is not read);
+  - projectiles and impacts.
+
 ## Where the weapon object stands (inferred)
 
 The flash's `setPosition` is measured from the weapon object's own frame. We
@@ -205,4 +237,3 @@ On the live server (Karkand coop) the following was checked:
 - The `intensityOverTime` and `sizeOverTime` curves (taken as 1; a template
   that sets one is logged).
 - The alternate templates and `lodDistance`.
-- Vehicle guns.

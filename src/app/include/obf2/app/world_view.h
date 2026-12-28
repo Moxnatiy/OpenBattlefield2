@@ -39,6 +39,8 @@
 #include "obf2/game/object_template.h"
 #include "obf2/game/rotational_bundle.h"
 #include "obf2/game/vehicle_seats.h"
+#include "obf2/game/weapon_ammo.h"
+#include "obf2/game/weapon_fire.h"
 #include "obf2/gfx/mesh_renderer.h"
 #include "obf2/level/level.h"
 #include "obf2/level/placement_index.h"
@@ -99,6 +101,10 @@ class WorldView {
   // Where other soldiers' rounds start their weapons' effects (fire_effects.h);
   // the session owns it, because our own weapon starts them too.
   void setFireEffects(FireEffects* effects) { fireEffects_ = effects; }
+  // `--watch-gunner`: the vehicle nearest `from` with a player in a seat that
+  // has a weapon, kept while it stays so; where it was last drawn.
+  std::optional<Vec3f> watchGunner(const Vec3f& from);
+  int vehicleRounds() const { return vehicleRounds_; }
   // The point lights its effect bundles have on (SmokeFlare::lights): the
   // grenades' blasts and the effects the cells start.
   void effectLights(std::vector<gfx::MeshRenderer::EffectLight>& out) const;
@@ -383,6 +389,13 @@ class WorldView {
     float steeringRange = 0.0f;
     bool groundSuspension = false;
     std::vector<TurretPiece> turretPieces;
+    // Every GenericFireArm in the tree, with the turret joints above it and its
+    // rest place from the root: where its rounds' effects start (fire_effects.h).
+    struct Gun {
+      std::string templateName;
+      TurretPiece place;  // mesh null
+    };
+    std::vector<Gun> guns;
     // The engine's sounds, `S_<engine>_Idle`, `_Rpm1`, `_Rpm2`
     // (docs/functions/engine-sound.md). Idle is read but not played yet.
     struct EngineVoice {
@@ -424,6 +437,17 @@ class WorldView {
     game::RotationalState engineBundle;  // our own engine's axis angles (+0x240)
     game::EngineUpdateState engineState; // our own engine's rpm, load, gear
     std::uint32_t engineRandom = 1;
+    // Each seat's weapon 0, run by its own components on the firing state:
+    // the trigger and rate (`game::WeaponFire`) and the magazine and reload
+    // (`game::WeaponAmmo`), at the 1/30 tick.
+    struct SeatGun {
+      bool ready = false;
+      game::WeaponFire fire;
+      game::WeaponAmmo ammo;
+      std::uint32_t tick = 0;
+      float pending = 0.0f;
+    };
+    std::array<SeatGun, 8> guns;
   };
   static Mat4 steeringTransform(const SteeringJoint& joint, float steering);
   // The networked angle of the joint's bundle when there is one, else the
@@ -437,6 +461,9 @@ class WorldView {
                    Vec3f eye, int frame, float step, bool occupied, bool hull,
                    std::vector<gfx::MeshRenderer::DrawItem>& items);
   Mat4 vehicleTurretTransform(const TurretPiece& piece, std::uint16_t root) const;
+  // The guns' rounds while a seat's player fires: their effects and sound.
+  void vehicleGuns(const VehicleParts& visuals, VehicleMotion& motion, std::uint16_t id,
+                   const Mat4& transform, Vec3f eye, float step);
   // A seat bundle's angle as drawn: ours replayed from the actions the server
   // has not answered, anyone else's as the seat's networkable last set it.
   std::optional<Vec3f> displayedTurretAngle(std::uint16_t root, unsigned seat, std::size_t bundle) const;
@@ -508,6 +535,9 @@ class WorldView {
   int bodyFrames_ = 0;
   int springFrames_ = 0;
   FireEffects* fireEffects_ = nullptr;
+  Mat4 view_ = Mat4::identity();  // this frame's view, for the guns' sounds
+  int vehicleRounds_ = 0;         // for `report`
+  std::uint16_t watchedVehicle_ = 0;
   int bodyFramesThroughFace_ = 0;
 };
 

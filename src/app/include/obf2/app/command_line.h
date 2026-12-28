@@ -37,6 +37,9 @@ struct Args {
   std::string screenshot;
   // --screenshot-at <frame>:<file>, as many as asked for.
   std::vector<std::pair<int, std::string>> screenshotAt;
+  // --screenshot-on-gun <prefix>: a vehicle gun's round shown (world_view.h)
+  // saves that frame and the two after as <prefix><frame>.bmp, 24 at most.
+  std::string screenshotOnGun;
   std::string screen;  // menu | loading — for deterministic screenshots
   bool hosted = false; // --hosted: the world comes from a local server
   // A level started from the menu: the round's mode and size, and that the
@@ -81,6 +84,9 @@ struct Args {
   int watchWeapon = -1;  // --watch-weapon <item>: ... with this `itemIndex` out (0x1000)
   bool watchRagdoll = false;  // --watch-ragdoll: ... lying dead as a ragdoll (0x8000)
   bool watchSeated = false;   // --watch-seated: ... sitting in a vehicle's open seat
+  // --watch-gunner: the camera beside a vehicle whose armed seat is occupied
+  // (its guns' rounds and effects, WorldView::watchGunner).
+  bool watchGunner = false;
   // --mouse-scale: how many axis units one mouse pixel gives. The link
   // "pixels -> axis" lives in the client's `ControlMap` and is **not reversed
   // yet**, so this number is NOT measured — it plays the role of sensitivity and
