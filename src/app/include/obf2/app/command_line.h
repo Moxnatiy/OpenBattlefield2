@@ -37,8 +37,9 @@ struct Args {
   std::string screenshot;
   // --screenshot-at <frame>:<file>, as many as asked for.
   std::vector<std::pair<int, std::string>> screenshotAt;
-  // --screenshot-on-gun <prefix>: a vehicle gun's round shown (world_view.h)
-  // saves that frame and the two after as <prefix><frame>.bmp, 24 at most.
+  // --screenshot-on-gun <prefix>: a vehicle gun's round or a detonation shown
+  // (world_view.h) saves that frame and the two after as <prefix><frame>.bmp,
+  // 24 at most.
   std::string screenshotOnGun;
   std::string screen;  // menu | loading — for deterministic screenshots
   bool hosted = false; // --hosted: the world comes from a local server

@@ -1928,14 +1928,14 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
     }
     out.push_back(gfx::MeshRenderer::DrawItem{&boxes_[which], place});
   }
-  grenadeBlast_.draw(out, view);
+  for (auto& [name, effect] : endEffects_) effect.draw(out, view);
   for (auto& [name, effect] : cellEffects_) effect.draw(out, view);
   for (auto& [name, effect] : gunSounds_) effect.draw(out, view);
   scorches_.draw(out);
 }
 
 void WorldView::effectLights(std::vector<gfx::MeshRenderer::EffectLight>& out) const {
-  grenadeBlast_.lights(out);
+  for (const auto& [name, effect] : endEffects_) effect.lights(out);
   for (const auto& [name, effect] : cellEffects_) effect.lights(out);
 }
 
@@ -2105,7 +2105,7 @@ void WorldView::release(gfx::MeshRenderer& renderer) {
   worldLods_.clear();
   localTurretSettings_.clear();
   seatsByVehicle_.clear();
-  grenadeBlast_.release(renderer);
+  for (auto& [name, effect] : endEffects_) effect.release(renderer);
   for (auto& [name, effect] : cellEffects_) effect.release(renderer);
   for (auto& [name, effect] : gunSounds_) effect.release(renderer);
   scorches_.release(renderer);
@@ -2123,21 +2123,28 @@ void WorldView::showDetonations(const Vec3f& eye, const Mat4& view, float frameS
     effect.setCollision(remote_->projectileCollision);
     effect.advance(frameStep, remote_->roundResets);
   };
-  prepare(grenadeBlast_);
+  for (auto& [name, effect] : endEffects_) prepare(effect);
   for (auto& [name, effect] : cellEffects_) prepare(effect);
   for (auto& [name, effect] : gunSounds_) prepare(effect);
   scorches_.advance(frameStep, remote_->roundResets);
 
   for (const auto& detonation : remote_->world.detonations()) {
     const auto* name = remote_->templateNumbers.nameOf(detonation.templateId);
-    // The hand grenade only: the other projectiles' detonations are not shown yet.
-    if (!name || normalizeAssetPath(*name) != "ushgr_m67_projectile") continue;
-    ++detonationsShown_;
-    // Its `endEffectTemplate` (e_exp_grenade, ushgr_m67.tweak).
-    grenadeBlast_.observe(detonation.object, detonation.position, eye, view, *files_, *registry_,
-                          *renderer_, true);
-    const auto* projectile = registry_->find(*name);
+    const auto* projectile = name ? registry_->find(*name) : nullptr;
     const auto* detonationComp = projectile ? projectile->component("detonation") : nullptr;
+    if (!detonationComp) continue;
+    // Its `detonation.endEffectTemplate` (e_exp_grenade in ushgr_m67.tweak,
+    // e_exp_medium in USTNK_M1A2.tweak), played where it went off.
+    if (const auto end = detonationComp->properties.find("endeffecttemplate");
+        end != detonationComp->properties.end() && !end->second.empty()) {
+      if (const auto* effect = registry_->find(end->second.back().value())) {
+        auto [entry, inserted] = endEffects_.try_emplace(effect->name, std::string_view{effect->name});
+        if (inserted) prepare(entry->second);
+        entry->second.observe(detonation.object, detonation.position, eye, view, *files_, *registry_,
+                              *renderer_, true);
+        ++detonationsShown_;
+      }
+    }
     const auto value = [&](const char* key) -> std::optional<float> {
       if (!detonationComp) return std::nullopt;
       const auto found = detonationComp->properties.find(key);
