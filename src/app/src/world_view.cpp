@@ -1728,6 +1728,7 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
         // weapon's system (`DefaultAnimationComp::postFire`). That the state is
         // "firing" and the cadence is the rate is **inferred**: how the client
         // turns the state into rounds for a ghost is not read.
+        bool roundOut = false;
         {
           const net::bf2::RemotePlayer* firer = remote_->world.ownerOf(id);
           if (firer != nullptr && firer->object == id && firer->firing.value_or(false)) {
@@ -1737,6 +1738,7 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
               drawn.fireClock -= interval;
               animState.messages |= 1u;
               ++firedAnimations_;
+              roundOut = true;
               // The round heard where he stands (gunSound).
               gunSound(id, weaponOut(*registry_, kitText, weaponItem), object.position, eye, view);
             }
@@ -1815,6 +1817,19 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
         }
         // Dead: his body, not his animation.
         if (const auto lying = poseBody(id, object, drawn, place, frameStep)) place = *lying;
+        // His weapon's effects: the weapon object's frame is its part 0's bone
+        // (`kFirstWeaponBone`, 64 — the third-person part binding), which is
+        // where its children's `setPosition` (the muzzle flash's) are measured
+        // from. Inferred from the binding, as for our own (first_person.h).
+        if (fireEffects_ != nullptr && !seated && drawn.pose.size() > mesh::kFirstWeaponBone) {
+          Mat4 bone;
+          const auto& at = drawn.pose[mesh::kFirstWeaponBone];
+          std::copy(std::begin(at.m), std::end(at.m), std::begin(bone.m));
+          const Mat4 weaponAt = place * bone;
+          const auto* weapon = roundOut ? weaponOut(*registry_, kitText, weaponItem) : nullptr;
+          if (weapon != nullptr) fireEffects_->fire(id, *weapon, weaponAt, false);
+          fireEffects_->place(id, weaponAt);
+        }
         {
           DrawStat& stat = stats_[id];
           if (stages.empty() && bodies_.count(id) == 0) {

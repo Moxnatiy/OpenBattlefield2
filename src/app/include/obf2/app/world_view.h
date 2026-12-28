@@ -29,6 +29,7 @@
 #include "obf2/app/camera.h"
 #include "obf2/app/crosshair.h"
 #include "obf2/app/engine_sound.h"
+#include "obf2/app/fire_effects.h"
 #include "obf2/app/smoke_flare.h"
 #include "obf2/app/tinnitus_sound.h"
 #include "obf2/app/render_context.h"
@@ -95,6 +96,9 @@ class WorldView {
   // The camera's LOD factor for this frame (`game::lodFovFactor`), set before
   // `collect`.
   void setLodFovFactor(float factor) { lodFovFactor_ = factor; }
+  // Where other soldiers' rounds start their weapons' effects (fire_effects.h);
+  // the session owns it, because our own weapon starts them too.
+  void setFireEffects(FireEffects* effects) { fireEffects_ = effects; }
   // Our own soldier fallen (obf2/app/death_view.h): where his feet were and his
   // yaw. While set he is drawn like any other soldier, as a ragdoll we run
   // ourselves — his ghost stopped when he became ours (kind 3) and no record of
@@ -500,6 +504,7 @@ class WorldView {
   // from the body's centre — through a wall.
   int bodyFrames_ = 0;
   int springFrames_ = 0;
+  FireEffects* fireEffects_ = nullptr;
   int bodyFramesThroughFace_ = 0;
 };
 

@@ -46,6 +46,7 @@
 #include "obf2/app/player_hud.h"
 #include "obf2/app/crosshair.h"
 #include "obf2/app/death_view.h"
+#include "obf2/app/fire_effects.h"
 #include "obf2/app/first_person.h"
 #include "obf2/app/world_view.h"
 #include "obf2/core/math.h"
@@ -684,6 +685,9 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
 
   // Other players and the server's own objects on screen (`obf2/app/world_view.h`).
   obf2::app::WorldView worldView;
+  // What a weapon shows when it fires — ours and other soldiers' (fire_effects.h).
+  obf2::app::FireEffects fireEffects;
+  worldView.setFireEffects(&fireEffects);
   // Whether `--group` has already been asked for — it is a one-shot.
   bool askedForGroup = false;
   int askedAtRefusals = 0;            // remote->spawnRefusals when --group last asked
@@ -715,6 +719,7 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
   std::optional<std::uint32_t> firstPersonAction;
   int firstPersonFireActions = 0;  // for the end-of-run report
   if (remote != nullptr) firstPersonView.init(files, registry, *renderer, resolveTexture);
+  if (remote != nullptr) fireEffects.setup(files, registry, *renderer, resolveTexture);
   // Our weapon's sounds (combat_feedback.h) through the level's reverb
   // (environment_audio.h), from the world view's one pool of sources.
   obf2::app::EnvironmentAudio environmentAudio;
@@ -1522,6 +1527,17 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
       if (remote != nullptr && !remote->world.objects().empty()) {
         if (withOthers.empty()) withOthers = items;
         worldView.collect(withOthers, frame, frameStep, eye, view);
+        {
+          // `OBF2_TRACE_FIRE`: the frames another soldier's weapon effect is on screen.
+          static const bool traceFire = std::getenv("OBF2_TRACE_FIRE") != nullptr;
+          const std::size_t before = withOthers.size();
+          fireEffects.collect(withOthers, false);
+          for (std::size_t i = before; traceFire && i < withOthers.size(); ++i) {
+            const auto& m = withOthers[i].transform.m;
+            std::fprintf(stderr, "fire effect frame %d: particle at %.2f %.2f %.2f, eye %.2f %.2f %.2f\n",
+                         frame, m[12], m[13], m[14], eye.x, eye.y, eye.z);
+          }
+        }
         toDraw = &withOthers;
       }
       if (level) {
@@ -1573,6 +1589,7 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
                                : soldier->second.lastWeaponIndex >= 0
                                      ? soldier->second.lastWeaponIndex
                                      : obf2::app::spawnItemIndex(remote->registry, kitText);
+          const obf2::game::ObjectTemplate* firedWeapon = nullptr;
           if (firstPersonView.setWeapon(*soldierName, kitText, item)) {
             // The trigger, once per action we played — the weapon's update runs
             // in the same tick as the input (`GenericFireArm::handleUpdate`,
@@ -1607,6 +1624,9 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
               if (fired) {
                 const auto* weapon = obf2::app::weaponOut(remote->registry, kitText, ownItem.value_or(item));
                 weaponSounds.shot(files, remote->registry, weapon, true);
+                // Its effects start with the round, unless the zoom forbids them
+                // (`DefaultZoomComp::allowEffects`: `disableMuzzleWhenZoomed`).
+                if (weapon != nullptr && !firstPersonView.zoom().hidesMuzzle()) firedWeapon = weapon;
                 // Where it lands (own_impacts.h), from this action's eye and view.
                 if (remote->bodyReady) {
                   const obf2::Vec3f offset = remote->eyeKnown ? remote->eyeOffset : remote->poseCamera[0];
@@ -1647,9 +1667,15 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
             spring.forward = obf2::transformDirection(camera, obf2::Vec3f{0.0f, 0.0f, 1.0f});
             firstPersonView.update(state, frameStep, spring);
             firstPersonView.collect(firstPersonItems, camera);
+            if (const auto frame = firstPersonView.weaponFrame(camera)) {
+              if (firedWeapon != nullptr) fireEffects.fire(remote->ourSoldier, *firedWeapon, *frame, true);
+              fireEffects.place(remote->ourSoldier, *frame);
+            }
           }
         }
       }
+      fireEffects.advance(frameStep);
+      fireEffects.collect(firstPersonItems, true);
       if (!firstPersonItems.empty()) {
         renderer->renderScene(*acquired, firstPersonItems,
                               obf2::app::firstPersonProjection(aspect) * view,
@@ -2308,7 +2334,10 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
                 firstPersonView.zoom().levels(),
                 firstPersonView.zoom().fov(), firstPersonView.zoomChanges());
   }
+  std::printf("  fire effects: %d rounds started them, %d particles, %d particle frames drawn\n",
+              fireEffects.roundsStarted(), fireEffects.particlesSpawned(), fireEffects.particleFrames());
   firstPersonView.release(*renderer);
+  fireEffects.release(*renderer);
   {
     // Frames per second over everything after the first frame — the loading is
     // not part of it. The measure for "the picture jerks": a number, not a feeling.
