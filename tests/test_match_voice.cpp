@@ -60,9 +60,15 @@ void testVoiceRelay() {
     std::array<sockaddr_in, 2> peers{};
     std::array<std::byte, 1024> packet{};
     for (unsigned i = 0; i < peers.size(); ++i) {
-      socklen_t length = sizeof(sockaddr_in);
-      const auto size = ::recvfrom(relay, packet.data(), packet.size(), MSG_DONTWAIT,
-                                   reinterpret_cast<sockaddr*>(&peers[i]), &length);
+      // The datagram may not have reached the socket yet on a loaded machine
+      // (a parallel ctest run): wait for it up to a second.
+      ssize_t size = -1;
+      for (int wait = 0; wait < 100 && size < 0; ++wait) {
+        socklen_t length = sizeof(sockaddr_in);
+        size = ::recvfrom(relay, packet.data(), packet.size(), MSG_DONTWAIT,
+                          reinterpret_cast<sockaddr*>(&peers[i]), &length);
+        if (size < 0) std::this_thread::sleep_for(10ms);
+      }
       CHECK(size == 3 && packet[0] == std::byte(401 + i - 256) &&
             packet[1] == std::byte{1} && packet[2] == std::byte{6});
     }
