@@ -20,6 +20,11 @@ struct EndOfRoundInput {
   std::array<int, 2> roundsWon{};        // `TeamScore::m_roundsWon`
   std::vector<hud::ScoreboardPlayer> players;
   int localIndex = -1;  // our player's index, -1 when none
+  // The squad manager's answers for the best squad: each team's squad names
+  // 1..9 (`getSquadInfo(team, squad)->getSquadName`, [0] unused) and the
+  // players who lead a squad (`getSquadLeader`).
+  std::array<std::array<std::string, 10>, 2> squadNames;
+  std::vector<int> squadLeaders;
 };
 
 swf::EndOfRound buildEndOfRound(const net::bf2::EndOfRoundInfo& summary, const EndOfRoundInput& input);

@@ -54,8 +54,9 @@ between rounds: the end-of-round movie is open after 15.0 s (delay 15), winner 2
 | team rows | `getPlayersSortedByScore(team)` | a row is name, raw rank, kills, deaths, score, teamwork, commander score, squad mate, commander, local. A tie's order is **not read**; ours keeps the list's order |
 | previous map | the host's current map when the record is made (0x49b4f5..0x49b55f) | the movie compares it with `getMapPath`: the same map opens the score list, another one opens the briefing |
 | ticket history | the block's rounds | map, both teams' tickets |
-| awards (`ts`, `tsn`, `ss`, … eleven pairs) | | **not taken** |
-| the best squad (0x49b85f..0x49bb4e) | | **not built** |
+| awards | eleven pairs `<stat>` / `<stat>n`: `ts`, `ss`, `cpc`, `cpa`, `cpd`, `ka`, `he`, `rev`, `rsp`, `rep`, `drs` | teamwork, combat, flag capture, capture assist, defend, kill assist, heal, revive, resupply, repair, driver. The winner's rank by name, as for a top player |
+| kit and vehicle leaders | `sk<k>` / `skn<k>`, `sv<v>` / `svn<v>`, types 0..6 | the same shape as an award |
+| the best squad (0x49b85f..0x49bb4e) | per team, the squads' summed scores | walked in squad order from a floor of -10000, strictly greater, so the lowest id wins a tie and a squad summing 0 still wins. Its leader (`getSquadLeader`) must be known; then its name, the sum, the leader and the other members in score order. Ours: the squad's name is the server's `ChangeSquadNameEvent` name, else the default table's (`defaultSquadName`); the leader is the player whose state says so |
 
 ## What the movie asks, and what we answer
 
@@ -68,32 +69,55 @@ where it names them.
   * `getPreviousTeamName` (0x10011090), `getTeamNameOfPlayerAtPosition`
     (0x10010380).
   * `getPreviousMapPath`, `getPreviousMapSize`, `getPreviousMapGameMode`.
+  * `getPreviousMapName` (0x10010c50): the mod's name of the map, "Unknown Map"
+    without one. `getPreviousMapGameModeName` (0x10010f20): the mode's name.
+  * `getSquadTeamName` (0x10010490): `EOR_bestussquad`, `EOR_bestmecsquad`,
+    `EOR_bestchinesesquad` for US, MEC, CH, else `EOR_best<name>squad`.
   * `getTicketHistorySum`.
 * `General.getListEntries`:
   * `teamScore <team> <mode>`: mode 0 is the rows less the commander, 1 the
     commander, 2 the local player.
   * `topPlayers <position> <mode>`: seven label/value rows, or the kits played.
   * `ticketHistory`.
+  * `topSquads <team> <mode>` (0x1002eaa6..0x1002ef35): mode 0 the squad's name
+    and sum, 1 its leader, 2 its other members. A team without a best squad
+    answers modes 0..2 with one "N/A" row.
+  * `hscores <group>` (0x1002f448..0x1002f721): the awards in groups — 0
+    teamwork, 1 combat, 2 the three flag awards, any other the six from kill
+    assist to driver. A row is the label and "N/A" unless the winner has a name
+    and a score above zero.
+  * `hscoreKits`, `hscoreVehicles`: the same per kit and vehicle type. The
+    vehicle type 5 (artillery) is left out.
 * `Client.getEORType`: 1 when the host's game status is 1, else 0.
 
 Not made yet:
 
-* the `topSquads`, `hscores`, `hscoreKits`, `hscoreVehicles` and `eorsinfo` lists
-  (the TOP SCORES page and the awards);
-* `getSquadTeamName`;
-* `getPreviousMapName` and `getPreviousMapGameModeName`.
+* the `eorsinfo` list (the server's settings: friendly fire, rounds per map,
+  spawn time, time limit, ticket and team ratio, auto-balance, global unlocks,
+  the co-op bots or no vehicles). The live session does not read those settings.
+* rounds won (`TeamScore::m_roundsWon`).
 
 ## Seen on screen
 
-On the live server, frame 4640 of the run above shows the SCORE LIST page. It has
-both teams' rows, our player highlighted in his team and on the "me" line, and
-"USMC WON THE ROUND". ROUND RESULTS lists the history with the maps' names, and
-TOTAL TICKETS is filled.
+On the live server, with the round ended by `admin.runNextLevel` after 150 s and
+`--click-at` on the tabs (frames 16 420 to 17 411 between rounds):
 
-The scores were all 0. The round lasted seconds, so a non-zero row from the block
-has **not been seen on screen**. The caption at the top reads "MAP LOADED, SELECT
-THE JOIN GAME BUTTON…", because nothing is loading yet. What the original shows
-there between rounds is **not measured**.
+* SCORE LIST: both teams' rows by score, non-zero and negative scores from the
+  block (F. Lindblom 2, J. Persson -3), our player highlighted, "USMC WON THE
+  ROUND", the map's name and "Co-op" over the minimap, ROUND RESULTS and TOTAL
+  TICKETS.
+* TOP PLAYERS: the three top players with their kits, and both teams' best
+  squads. USMC's Alpha shows 15, the sum of its leader's 0 and its members' 9, 6
+  and 0; MEC's shows 0, the sum of 0, 2, 1 and -3.
+* TOP SCORES: the awards, kits and vehicles, each with its winner and score or
+  "N/A".
+
+The USMC squad's rows are drawn greyed and the MEC squad's are not. That is the
+movie's own styling; why it differs is **not established**.
+
+The caption at the top reads "MAP LOADED, SELECT THE JOIN GAME BUTTON…", because
+nothing is loading yet. What the original shows there between rounds is **not
+measured**.
 
 A live session without the menu has never booted the engine's level list. The
 screen adds the level being played, so the movie can name it.

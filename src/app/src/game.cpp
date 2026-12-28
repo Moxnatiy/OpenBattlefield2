@@ -1019,14 +1019,38 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
         eor.players = obf2::app::scoreboardPlayers(remote->world.players(), remote->world.ownPlayer(),
                                                    remote->combatAlive());
         eor.localIndex = remote->world.ownPlayer();
+        // The squads as our roster knows them: the server's name, else the
+        // default table's (`defaultSquadName`), and each player's leader flag.
+        for (int t = 0; t < 2; ++t) {
+          for (int s = 1; s <= 9; ++s) {
+            const auto& info = remote->world.squads()[t + 1][s];
+            eor.squadNames[static_cast<std::size_t>(t)][static_cast<std::size_t>(s)] =
+                info.name.empty() ? obf2::app::defaultSquadName(s) : info.name;
+          }
+        }
+        for (const auto& [id, player] : remote->world.players()) {
+          if (player.squadLeader) eor.squadLeaders.push_back(static_cast<int>(id));
+        }
         const swf::EndOfRound record = obf2::app::buildEndOfRound(*remote->endOfRoundInfo, eor);
         const bool opened = betweenRounds.openBetweenRounds(
             files, engine, remote->levelName, remote->serverGameMode, remote->serverSize, record,
             [remote] { return remote->gameStatus; });
-        std::printf("  between rounds: %s after %.1f s (delay %d), winner %d, victory type %d, rows %zu + %zu\n",
-                    opened ? "the end-of-round movie is open" : "the movie did not open", waited,
+        std::printf("  between rounds: %s at frame %d after %.1f s (delay %d), winner %d, victory type %d, rows %zu + %zu\n",
+                    opened ? "the end-of-round movie is open" : "the movie did not open", frame, waited,
                     remote->endOfRoundInfo->delaySeconds, record.winner, record.victoryType,
                     record.teams[0].players.size(), record.teams[1].players.size());
+        for (std::size_t a = 0; a < record.awards.size(); ++a) {
+          if (!record.awards[a].name.empty()) {
+            std::printf("    award %s: %s %d\n", swf::kEndOfRoundAwardKeys[a], record.awards[a].name.c_str(),
+                        record.awards[a].score);
+          }
+        }
+        for (int t = 0; t < 2; ++t) {
+          const auto& team = record.teams[static_cast<std::size_t>(t)];
+          std::printf("    team %d best squad: %s %d (leader %s, %zu more)\n", t + 1,
+                      team.bestSquadName.empty() ? "none" : team.bestSquadName.c_str(), team.bestSquadScore,
+                      team.squadLeader.name.c_str(), team.squadMembers.size());
+        }
         betweenRoundsOpened = true;
       }
     }
@@ -1035,7 +1059,15 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
       for (const auto& [at, file] : args.screenshotAt) {
         if (at == frame) saveTo = file.c_str();
       }
-      betweenRounds.frame(*device, *renderer, saveTo);
+      // `--click-at` reaches the screen between rounds too (its tabs).
+      obf2::app::LoadingScreen::Click click{};
+      bool clicking = false;
+      for (const auto& scheduled : args.clicks) {
+        if (scheduled.frame != frame) continue;
+        click = {scheduled.x, scheduled.y};
+        clicking = true;
+      }
+      betweenRounds.frame(*device, *renderer, saveTo, clicking ? &click : nullptr);
       if (saveTo != nullptr) std::printf("screenshot: %s (frame %d, between rounds)\n", saveTo, frame);
       if (remote != nullptr && remote->levelChanged) {
         std::printf("  the server changed the map at frame %d: this level's session ends\n", frame);

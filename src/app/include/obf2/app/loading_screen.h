@@ -43,7 +43,13 @@ class LoadingScreen {
 
   // One frame: pump the window, step the movie, draw it, present.
   // `saveTo`: this frame saved to that file as well (`--screenshot-at`).
-  void frame(gfx::Device& device, gfx::MeshRenderer& renderer, const char* saveTo = nullptr);
+  // `click`: a synthetic click at these window points on this frame
+  // (`--click-at`), in place of the real mouse.
+  struct Click {
+    float x, y;
+  };
+  void frame(gfx::Device& device, gfx::MeshRenderer& renderer, const char* saveTo = nullptr,
+             const Click* click = nullptr);
 
   // The load is over: the flag goes off and the movie is stepped until it says
   // `readyToPlay` (its JOIN GAME button), Escape is pressed, the window is
