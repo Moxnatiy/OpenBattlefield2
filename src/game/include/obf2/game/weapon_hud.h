@@ -13,13 +13,25 @@ namespace obf2::game {
 // `getHudInfo` +0x8c..+0xa0.
 struct WeaponHudTemplate {
   int guiIndex = 5;               // which HUD group the weapon shows (`GuiIndex`)
-  int altGuiIndex = -1;           // not used yet: the zoomed group
+  int altGuiIndex = -1;           // the group while zoomed (`getGuiIndex`, see below)
+  bool disableOnSprint = false;   // group 0 while sprinting or unable to fire
+  bool switchGuiOnCamera = false; // not used yet: the alternative follows the camera
   int deviationFactor = 10;
   int maxVisualDeviation = 1000;
   int minVisualDeviation = 0;
   int crosshairIconSize = 32;     // not used yet: only `CrosshairIconPathString` weapons
 };
 WeaponHudTemplate weaponHudOf(const ObjectTemplate& weapon);
+
+// The weapon HUD component's `getGuiIndex(flag)` (Linux 0x822e620; BF2.exe's
+// caller is `HudVehicleInformation::updateGuiIndex` 0x78b340): 0 when the flag
+// is up and the template has `disableOnSprint`; the group itself when there is
+// no alternative; else the alternative while the weapon is zoomed. The flag the
+// HUD passes is its +0x244 (the control object's `getIsSprinting`) or not +0x2ac
+// (the soldier's `getCanFireWeapon`), both refreshed at 0x78d047. The
+// `switchGuiOnCamera` branch (the camera a guided round flies) is not modelled:
+// no handheld weapon in the data sets it.
+int weaponGuiIndex(const WeaponHudTemplate& hud, bool zoomed, bool sprintingOrCannotFire);
 
 // `ObjectTemplate.deviation.*` — a `SoldierDeviationComp`'s template. The
 // defaults are its constructor's (Linux 0x5f12a0 over 0x5ef2e0): every term 0,

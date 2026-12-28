@@ -36,6 +36,8 @@ const char* kAk101 =
     "ObjectTemplate.weaponHud.deviationFactor 5\n"
     "ObjectTemplate.weaponHud.maxVisualDeviation 28\n"
     "ObjectTemplate.weaponHud.minVisualDeviation 7\n"
+    "ObjectTemplate.weaponHud.altGuiIndex 52\n"
+    "ObjectTemplate.weaponHud.disableOnSprint 1\n"
     "ObjectTemplate.createComponent SoldierDeviationComp\n"
     "ObjectTemplate.deviation.setFireDev 2 0.2 0.05\n"
     "ObjectTemplate.deviation.minDev 0.45\n"
@@ -78,6 +80,15 @@ static void testTemplates() {
   CHECK_EQ(defaults.guiIndex, 5);
   CHECK_EQ(defaults.deviationFactor, 10);
   CHECK_EQ(defaults.maxVisualDeviation, 1000);
+
+  // `getGuiIndex` (Linux 0x822e620): the alternative while zoomed, 0 while
+  // sprinting with `disableOnSprint`, and no alternative keeps the group.
+  CHECK_EQ(hud.altGuiIndex, 52);
+  CHECK(hud.disableOnSprint);
+  CHECK_EQ(game::weaponGuiIndex(hud, false, false), 4);
+  CHECK_EQ(game::weaponGuiIndex(hud, true, false), 52);
+  CHECK_EQ(game::weaponGuiIndex(hud, true, true), 0);
+  CHECK_EQ(game::weaponGuiIndex(defaults, true, true), 5);
 }
 
 // Standing still the deviation is the floor times the stance (0.45 × 1.3); the

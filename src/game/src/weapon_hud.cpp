@@ -48,11 +48,23 @@ WeaponHudTemplate weaponHudOf(const ObjectTemplate& weapon) {
   WeaponHudTemplate hud;
   takeInt(hud.guiIndex, componentFloat(weapon, "WeaponHud", "guiindex"));
   takeInt(hud.altGuiIndex, componentFloat(weapon, "WeaponHud", "altguiindex"));
+  int flag = 0;
+  takeInt(flag, componentFloat(weapon, "WeaponHud", "disableonsprint"));
+  hud.disableOnSprint = flag != 0;
+  flag = 0;
+  takeInt(flag, componentFloat(weapon, "WeaponHud", "switchguioncamera"));
+  hud.switchGuiOnCamera = flag != 0;
   takeInt(hud.deviationFactor, componentFloat(weapon, "WeaponHud", "deviationfactor"));
   takeInt(hud.maxVisualDeviation, componentFloat(weapon, "WeaponHud", "maxvisualdeviation"));
   takeInt(hud.minVisualDeviation, componentFloat(weapon, "WeaponHud", "minvisualdeviation"));
   takeInt(hud.crosshairIconSize, componentFloat(weapon, "WeaponHud", "crosshairiconsize"));
   return hud;
+}
+
+int weaponGuiIndex(const WeaponHudTemplate& hud, bool zoomed, bool sprintingOrCannotFire) {
+  if (sprintingOrCannotFire && hud.disableOnSprint) return 0;
+  if (hud.altGuiIndex == -1) return hud.guiIndex;
+  return zoomed ? hud.altGuiIndex : hud.guiIndex;
 }
 
 DeviationTemplate deviationOf(const ObjectTemplate& weapon) {

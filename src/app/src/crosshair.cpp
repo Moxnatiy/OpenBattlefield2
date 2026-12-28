@@ -82,9 +82,10 @@ void Crosshair::apply(std::map<std::string, float>& values) const {
     values.erase("CrosshairRightPos");
     return;
   }
-  // 0x78b340: on foot the weapon's `getGuiIndex(flag)`; the flag's other answer
-  // (0 when the owner's vfn +0x258 says so) and `altGuiIndex` are not modelled.
-  values["GuiIndex"] = static_cast<float>(hud_.guiIndex);
+  // 0x78b340: on foot the weapon's `getGuiIndex(flag)` (game::weaponGuiIndex):
+  // most rifles' alternative is 52, a group without ticks, so a scope hides them.
+  // The weapon's "do not show" flag (vfn +0x258, `getFlags() & 1`) is not modelled.
+  values["GuiIndex"] = static_cast<float>(game::weaponGuiIndex(hud_, zoomed_, sprintingOrCannotFire_));
   // Before the first action the deviation has never been updated; the engine's
   // component starts at 0 too (the constructor), so the ticks stand at the minimum.
   const game::CrosshairTicks ticks = game::crosshairTicks(hud_, deviation_.deviation());

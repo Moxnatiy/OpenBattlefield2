@@ -49,6 +49,13 @@ class Crosshair {
   // weapon `GuiIndex` is 0 and the ticks are left out.
   void apply(std::map<std::string, float>& values) const;
 
+  // What `getGuiIndex` is asked with this frame: the weapon zoomed, and the
+  // HUD's flag — sprinting, or the soldier unable to fire (0x78d047).
+  void setGuiState(bool zoomed, bool sprintingOrCannotFire) {
+    zoomed_ = zoomed;
+    sprintingOrCannotFire_ = sprintingOrCannotFire;
+  }
+
   const game::ObjectTemplate* weapon() const { return weapon_; }
   float deviation() const { return deviation_.deviation(); }
 
@@ -57,6 +64,8 @@ class Crosshair {
   game::WeaponHudTemplate hud_;
   game::DeviationTemplate template_;
   game::SoldierDeviation deviation_;
+  bool zoomed_ = false;
+  bool sprintingOrCannotFire_ = false;
 };
 
 }  // namespace obf2::app
