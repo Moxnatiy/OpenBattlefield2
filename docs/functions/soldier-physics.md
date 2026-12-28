@@ -558,8 +558,16 @@ The terrain's height and normal are `Heightmap::getHeightAndNormalInLocalCoords`
 the size (`getMaterialInWorldCoords`, PE 0x6a9070), the byte at
 scale·gz·scale·size + scale·gx. A terrain contact's friction and resistance are
 then the means of `Human_body`'s (material 24) and the cell's
-(`materialManagerDefine.con`, `server::MaterialTable`; `soldierFriction`); an
-object contact keeps the stand-ins of physics.h, its faces' materials not read.
+(`materialManagerDefine.con`, `server::MaterialTable`; `soldierFriction`). An
+object contact takes the object's material the same way: `checkSoldierVsMesh`
+(PE 0x6f44a0; OpenBF2 SoldierResponse.cpp) hands every contact with an object that
+object's **first** result's material (`materials[0]`, whichever contact it is), and
+the last `internalImpulseOn` call sets the means; the terrain, tested after the
+objects, overrides them. Ours (`soldierVsMeshes`): the face's global material
+through its template's mapping (`MeshContact::worldMaterial`), the last object in
+our contact list. A face its template does not map leaves the material as it was —
+what the engine returns for one is not established; nor is the engine's object
+order against ours (sphere by sphere). `--trace-own-state` prints the material.
 
 Measured on Strike at Karkand, a heavy kit sprinting from the gas station: with
 `Grass` standing in, the sprint's first states drew corrections of 0.25, 0.57,
@@ -724,8 +732,8 @@ Ours: `CollisionWorld::sphereContacts` (collision_world.h) and
 `soldierVsMeshes` (soldier_node.h). The object meshes are the placed objects'
 soldier layers flattened into world space, plus the spawned objects (below); the
 engine's BSP capsule query is a
-candidate filter only, and ours is the world grid. The face's material is not
-mapped to a global material yet.
+candidate filter only, and ours is the world grid. The face's material is mapped
+to a global material and taken for the friction (above, "the terrain's material").
 
 Measured on the live server, strafing into a wall on Dalian Plant, standing
 against it, jumping at it and running along it: 138 states with the wall's push
