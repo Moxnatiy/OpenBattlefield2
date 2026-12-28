@@ -55,6 +55,35 @@ void updateLiveHud(session::RemoteWorld& remote, hud::Manager& hud, float second
   }
   remote.chats.clear();
 
+  // The capture lines: `gameLogic->getControlPoint(id)` is the point whose
+  // `controlPointId` the event carries (OpenBF2 GameLogic.cpp, `addControlPoint`);
+  // its team is the one its ghost last set on this client.
+  for (const auto& event : remote.controlPointHudEvents) {
+    hud::Manager::ControlPointNotice notice;
+    notice.taken = event.taken;
+    notice.gameStatus = remote.gameStatus;
+    for (const auto& point : remote.levelControlPoints) {
+      if (point.id != event.controlPointId) continue;
+      notice.pointKnown = true;
+      notice.pointNameKey = point.nameKey;
+      notice.pointTeam = point.team;
+    }
+    for (const auto& [id, live] : remote.world.controlPoints()) {
+      if (live.levelId != event.controlPointId || !live.stateKnown) continue;
+      notice.pointTeam = live.team;
+      // Team 1's flag on the client is the constructor's (bf2_world.h).
+      notice.captureByBothTeams = live.captureByTeam2;
+    }
+    if (const auto player = players.find(static_cast<std::uint32_t>(event.player));
+        event.player >= 0 && player != players.end()) {
+      notice.playerKnown = true;
+      notice.playerName = player->second.name;
+      notice.playerTeam = player->second.team;
+    }
+    hud.controlPointEvent(notice, localForHud(players, ownPlayer, remote.world.ownTeam()));
+  }
+  remote.controlPointHudEvents.clear();
+
   std::map<int, int> teams;
   for (const auto& [id, point] : remote.world.controlPoints()) {
     if (point.stateKnown) teams[point.levelId] = point.team;
