@@ -1,5 +1,6 @@
 #include "obf2/app/loading_screen.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -11,16 +12,48 @@ namespace obf2::app {
 
 bool LoadingScreen::open(FileSystem& files, engine::Engine& engine, const std::string& level,
                          const std::string& mode, int size) {
+  return openMovie(files, engine, level, mode, size, std::nullopt, nullptr);
+}
+
+// The screen between two rounds (`BetweenRoundsLogic::init`, BF2.exe 0x4a37e0):
+// the same movie, opened when `ECMenuMenuEvent_EnableBetweenRounds` comes — the
+// event `setEndOfRoundInfo` posts with the server's delay (0x4994c0). Nothing is
+// loading yet and it is not the session's first load, so the movie shows the
+// round's result.
+bool LoadingScreen::openBetweenRounds(FileSystem& files, engine::Engine& engine, const std::string& level,
+                                      const std::string& mode, int size, swf::EndOfRound record,
+                                      std::function<int()> gameStatus) {
+  loading_ = false;
+  return openMovie(files, engine, level, mode, size, std::move(record), std::move(gameStatus));
+}
+
+bool LoadingScreen::openMovie(FileSystem& files, engine::Engine& engine, const std::string& level,
+                              const std::string& mode, int size, std::optional<swf::EndOfRound> record,
+                              std::function<int()> gameStatus) {
   host_ = makeMenuHost(files, engine);
+  host_.endOfRound = std::move(record);
+  host_.gameStatus = std::move(gameStatus);
   std::string path = level;
   for (char& c : path) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   host_.loading.mapPath = path;
+  // A live session without the menu never booted the engine's list of levels:
+  // the level being played is at least known, so its `.desc` names it.
+  if (std::find(host_.levelDirectories.begin(), host_.levelDirectories.end(), path) ==
+      host_.levelDirectories.end()) {
+    host_.levelDirectories.push_back(path);
+  }
+  // The record's map is the host's current one when it was made (0x49b4f5).
+  if (host_.endOfRound) {
+    host_.endOfRound->mapName = path;
+    host_.endOfRound->gameMode = mode;
+    host_.endOfRound->mapSize = size;
+  }
   host_.loading.gameMode = mode;
   host_.loading.mapSize = size;
   // From the menu the first load of the session (isFirstTimeLoading); the
   // movie then goes straight to its briefing page, not to the last round's
   // scores.
-  host_.loading.firstLoad = true;
+  host_.loading.firstLoad = !host_.endOfRound.has_value();
   host_.loading.active = [this] { return loading_; };
   host_.loading.progress = [this] { return stat_.progress(); };
   host_.loading.currentFile = [this] { return stat_.currentFile(); };
@@ -43,7 +76,7 @@ bool LoadingScreen::open(FileSystem& files, engine::Engine& engine, const std::s
   return true;
 }
 
-void LoadingScreen::frame(gfx::Device& device, gfx::MeshRenderer& renderer) {
+void LoadingScreen::frame(gfx::Device& device, gfx::MeshRenderer& renderer, const char* saveTo) {
   if (!movie_.isOpen()) return;
   if (!device.pumpEvents()) closed_ = true;
 
@@ -110,7 +143,9 @@ void LoadingScreen::frame(gfx::Device& device, gfx::MeshRenderer& renderer) {
   // the last — the measure for what it shows (the main loop's --screenshot
   // starts only after the load).
   static const char* shot = std::getenv("OBF2_LOADING_SCREENSHOT");
-  if (shot != nullptr) {
+  if (saveTo != nullptr) {
+    device.submitAndSave(*acquired, saveTo);
+  } else if (shot != nullptr) {
     device.submitAndSave(*acquired, shot);
   } else {
     device.submit(*acquired);

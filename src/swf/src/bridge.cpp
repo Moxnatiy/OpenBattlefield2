@@ -678,6 +678,216 @@ void eorMapGameModeDescription(const fn_call& fn) {
 void eorEmptyString(const fn_call& fn) { setString(fn, ""); }
 void eorZero(const fn_call& fn) { fn.result->set_double(0.0); }
 void eorNoTeam(const fn_call& fn) { fn.result->set_double(-1.0); }  // the bodies' default (fld -1)
+
+as_object* object();
+void put(as_object* o, const char* name, const as_value& v);
+
+// The last round's record (`SwiffHost` +0x7bc); null before a round ended.
+const EndOfRound* endOfRoundRecord() {
+  return g_host && g_host->endOfRound ? &*g_host->endOfRound : nullptr;
+}
+int intArg(const fn_call& fn, int index) {
+  return fn.nargs > index ? static_cast<int>(fn.arg(index).to_number()) : 0;
+}
+// getWinningTeam (0x10011150): the 0-based winner when the victory type is 3,
+// otherwise -1.
+void eorWinningTeam(const fn_call& fn) {
+  const EndOfRound* r = endOfRoundRecord();
+  fn.result->set_double(r && r->victoryType == 3 ? static_cast<double>(r->winner - 1) : -1.0);
+}
+// getMyTeam (0x10011e20): the team whose rows hold the local player, team 0
+// first; -1 when neither does.
+void eorMyTeam(const fn_call& fn) {
+  const EndOfRound* r = endOfRoundRecord();
+  for (int t = 0; r && t < 2; ++t) {
+    for (const auto& p : r->teams[static_cast<std::size_t>(t)].players) {
+      if (p.isLocalPlayer) {
+        fn.result->set_double(t);
+        return;
+      }
+    }
+  }
+  fn.result->set_double(-1.0);
+}
+// getPreviousMapPath, getPreviousMapSize, getPreviousMapGameMode (addresses not read):
+// the record's map (OpenBF2 SwiffPlayer.cpp `as_endofround_getPreviousMapPath`).
+void eorPreviousMapPath(const fn_call& fn) {
+  const EndOfRound* r = endOfRoundRecord();
+  setString(fn, r ? r->mapName : "");
+}
+void eorPreviousMapSize(const fn_call& fn) {
+  const EndOfRound* r = endOfRoundRecord();
+  fn.result->set_double(r ? r->mapSize : 0);
+}
+void eorPreviousMapGameMode(const fn_call& fn) {
+  const EndOfRound* r = endOfRoundRecord();
+  setString(fn, r ? r->gameMode : "");
+}
+// getPreviousTeamName (0x10011090): the record's name of team 0 or 1.
+void eorPreviousTeamName(const fn_call& fn) {
+  const EndOfRound* r = endOfRoundRecord();
+  const int team = intArg(fn, 0);
+  setString(fn, r && (team == 0 || team == 1) ? r->teams[static_cast<std::size_t>(team)].name : "");
+}
+// getTeamNameOfPlayerAtPosition (0x10010380): a named top player's team name.
+void eorTeamOfTopPlayer(const fn_call& fn) {
+  const EndOfRound* r = endOfRoundRecord();
+  const int position = intArg(fn, 0);
+  setString(fn, r && position >= 0 && position < 3 && !r->topPlayers[static_cast<std::size_t>(position)].name.empty()
+                    ? r->topPlayers[static_cast<std::size_t>(position)].team
+                    : "");
+}
+
+// The lists of the record (`General.getListEntries`, 0x10022610; OpenBF2
+// SwiffPlayer.cpp `ListResult`): element 0 a header with `totalCount` as a
+// decimal string, then a row per entry — its property object (`id`, and the named
+// fields as decimal strings) and its columns.
+struct EorRows {
+  as_object* all = nullptr;
+  as_object* header = nullptr;
+  as_object* row = nullptr;
+  as_object* meta = nullptr;
+  EorRows() {
+    all = gameswf::new_array();
+    header = object();
+    gameswf::array_append(all, as_value(header));
+  }
+  void begin(int id) {
+    meta = object();
+    put(meta, "id", as_value(static_cast<double>(id)));
+    row = gameswf::new_array();
+    gameswf::array_append(row, as_value(meta));
+    gameswf::array_append(all, as_value(row));
+  }
+  void field(const char* key, int value) { put(meta, key, as_value(std::to_string(value).c_str())); }
+  void push(const std::string& text) { gameswf::array_append(row, as_value(text.c_str())); }
+  void push(int value) { push(std::to_string(value)); }
+  void total(int n) { put(header, "totalCount", as_value(std::to_string(n).c_str())); }
+};
+
+// "teamScore <team> <mode>" (OpenBF2 SwiffPlayer.cpp, the list of that name; its
+// address in SwiffPlayer.dll not read): mode 0 the team's rows less its
+// commander, windowed; 1 its commander and 2 the local player, one row each.
+void listTeamScore(const fn_call& fn, int team, int mode, int start, int end) {
+  EorRows r;
+  int total = 0;
+  const EndOfRound* rec = endOfRoundRecord();
+  const auto row = [&](const EndOfRound::Player& p, int i) {
+    r.begin(i);
+    r.field("commander", p.isCommander);
+    r.field("isme", p.isLocalPlayer);
+    r.field("ismysquad", p.isSquadMate);
+    r.push(i + 1);
+    r.push(p.name);
+    r.push(p.score);
+    r.push(p.teamScore);
+    r.push(p.kills);
+    r.push(p.deaths);
+  };
+  if (rec && (team == 0 || team == 1)) {
+    const auto& players = rec->teams[static_cast<std::size_t>(team)].players;
+    if (mode == 0) {
+      for (std::size_t i = 0; i < players.size(); ++i) {
+        if (players[i].isCommander) continue;
+        if (total >= start && total < end) row(players[i], static_cast<int>(i));
+        ++total;
+      }
+    } else if (mode == 1 || mode == 2) {
+      for (std::size_t i = 0; i < players.size(); ++i) {
+        if (total >= start && total < end && (mode == 1 ? players[i].isCommander : players[i].isLocalPlayer)) {
+          row(players[i], static_cast<int>(i));
+          total = 1;
+          break;
+        }
+      }
+    }
+  }
+  r.total(total);
+  fn.result->set_as_object_interface(r.all);
+}
+
+// "ticketHistory" (OpenBF2 SwiffPlayer.cpp, the list of that name): a row per
+// round of the history, keyed by its number — the map's name from the mod's
+// list when it is there, else the map as the block names it, then both teams'
+// tickets; row 0 also carries `isLastOne` 0. The window applies, the total
+// counts every round.
+void listTicketHistory(const fn_call& fn, int start, int end) {
+  EorRows r;
+  int total = 0;
+  if (const EndOfRound* rec = endOfRoundRecord()) {
+    for (const auto& round : rec->ticketHistory) {
+      const int i = total++;
+      if (i < start || i >= end) continue;
+      r.begin(i);
+      put(r.meta, "id", as_value(std::to_string(i).c_str()));
+      if (i == 0) r.field("isLastOne", 0);
+      const MapInfo* map = mapByPath(round.map);
+      r.push(map ? map->name : round.map);
+      r.push(round.tickets[0]);
+      r.push(round.tickets[1]);
+    }
+  }
+  r.total(total);
+  fn.result->set_as_object_interface(r.all);
+}
+
+// getTicketHistorySum(team) (OpenBF2 `as_endofround_getTicketHistorySum`): the
+// team's tickets over the whole history; 0 without a record.
+void eorTicketHistorySum(const fn_call& fn) {
+  const EndOfRound* rec = endOfRoundRecord();
+  const int team = intArg(fn, 0);
+  int sum = 0;
+  if (rec && (team == 0 || team == 1)) {
+    for (const auto& round : rec->ticketHistory) sum += round.tickets[static_cast<std::size_t>(team)];
+  }
+  fn.result->set_double(sum);
+}
+
+// "topPlayers <position> <mode>" (OpenBF2, the same; address not read): mode 0 seven label/value rows
+// for a named top player, any other mode the kits he played.
+void listTopPlayers(const fn_call& fn, int position, int mode) {
+  EorRows r;
+  int total = 0;
+  const EndOfRound* rec = endOfRoundRecord();
+  if (rec && position >= 0 && position < 3 && !rec->topPlayers[static_cast<std::size_t>(position)].name.empty()) {
+    const auto& top = rec->topPlayers[static_cast<std::size_t>(position)];
+    if (mode == 0) {
+      const auto line = [&](const char* label) {
+        r.begin(0);
+        r.push(localize(label));
+      };
+      line("EOR_playername");
+      r.push(top.name);
+      r.field("rank", top.rank);
+      r.field("isme", top.isLocalPlayer);
+      line("EOR_teamworkscore");
+      r.push(top.teamScore);
+      line("EOR_combatscore");
+      r.push(top.skillScore);
+      line("EOR_commanderscore");
+      r.push(top.cmdScore);
+      line("EOR_mostplayedkit");
+      r.push(top.favouriteKit >= 0 && top.favouriteKit < 7 ? localize(kEndOfRoundKitKeys[static_cast<std::size_t>(top.favouriteKit)]) : "");
+      line("EOR_mostplayedvehicle");
+      r.push(top.favouriteVehicle >= 0 && top.favouriteVehicle < 7
+                 ? localize(kEndOfRoundVehicleKeys[static_cast<std::size_t>(top.favouriteVehicle)])
+                 : "");
+      line("EOR_overallaccuracy");
+      char accuracy[64];
+      std::snprintf(accuracy, sizeof accuracy, "%f", static_cast<double>(top.accuracy));
+      r.push(accuracy);
+      total = 7;
+    } else {
+      for (int kit : top.kits) {
+        r.begin(0);
+        r.push(kit);
+        ++total;
+      }
+    }
+  }
+  r.total(total);
+  fn.result->set_as_object_interface(r.all);
+}
 // getKitNameFromId (0x100106d0): its table of kit names, in the order its
 // strings lie.
 void eorKitName(const fn_call& fn) {
@@ -690,9 +900,11 @@ void clientLoadProgress(const fn_call& fn) {
   const Host::Loading* l = loadingState();
   fn.result->set_double(l && l->progress ? l->progress() : 0.0);
 }
-// Client.getEORType (0x1000d870, +0x98): which end-of-round screen. What value
-// a first load has is not read; 0.
-void clientEORType(const fn_call& fn) { fn.result->set_double(0.0); }
+// Client.getEORType (0x1000d870, +0x98): 1 when the host's game status is 1,
+// otherwise 0 (OpenBF2 SwiffPlayer.cpp `as_client_getEORType`).
+void clientEORType(const fn_call& fn) {
+  fn.result->set_double(g_host && g_host->gameStatus && g_host->gameStatus() == 1 ? 1.0 : 0.0);
+}
 // Client.getCurrentLoadFile (0x1000d9d0, +0xa0): the file being read.
 void clientCurrentLoadFile(const fn_call& fn) {
   const Host::Loading* l = loadingState();
@@ -813,6 +1025,31 @@ void installedMaps(const fn_call& fn) {
 // the maps; the rest are not made yet and come back empty.
 void listEntries(const fn_call& fn) {
   const std::string name = arg(fn, 0);
+  // The id is split at spaces into up to four words; the window is the second
+  // and third arguments, a count of -1 meaning all (0x10022610).
+  std::vector<std::string> words;
+  for (std::size_t at = 0; at < name.size() && words.size() < 4;) {
+    while (at < name.size() && name[at] == ' ') ++at;
+    const std::size_t from = at;
+    while (at < name.size() && name[at] != ' ') ++at;
+    if (at > from) words.push_back(name.substr(from, at - from));
+  }
+  const int start = intArg(fn, 1);
+  const int count = intArg(fn, 2);
+  const int end = count == -1 ? start + 99999 : start + count;
+  const auto word = [&](std::size_t i) { return i < words.size() ? std::atoi(words[i].c_str()) : 0; };
+  if (!words.empty() && words[0] == "teamScore") {
+    listTeamScore(fn, word(1), word(2), start, end);
+    return;
+  }
+  if (!words.empty() && words[0] == "ticketHistory") {
+    listTicketHistory(fn, start, end);
+    return;
+  }
+  if (!words.empty() && words[0] == "topPlayers") {
+    listTopPlayers(fn, word(1), word(2));
+    return;
+  }
   if (name == "installedMaps") {
     installedMaps(fn);
     return;
@@ -892,11 +1129,11 @@ void installBridge(const Host* host, std::vector<std::string>* commands) {
         {"getMapSize", eorMapSize}, {"getMapMaxPlayers", eorMapMaxPlayers},
         {"getMapGameMode", eorMapGameMode}, {"getMapGameModeName", eorMapGameModeName},
         {"getMapDescription", eorMapDescription}, {"getMapGameModeDescription", eorMapGameModeDescription},
-        {"getPreviousMapPath", eorEmptyString}, {"getPreviousMapName", eorEmptyString},
-        {"getPreviousMapSize", eorZero}, {"getPreviousMapGameMode", eorEmptyString},
-        {"getPreviousMapGameModeName", eorEmptyString}, {"getPreviousTeamName", eorEmptyString},
-        {"getSquadTeamName", eorEmptyString}, {"getTeamNameOfPlayerAtPosition", eorEmptyString},
-        {"getMyTeam", eorNoTeam}, {"getWinningTeam", eorNoTeam}, {"getTicketHistorySum", eorZero},
+        {"getPreviousMapPath", eorPreviousMapPath}, {"getPreviousMapName", eorEmptyString},
+        {"getPreviousMapSize", eorPreviousMapSize}, {"getPreviousMapGameMode", eorPreviousMapGameMode},
+        {"getPreviousMapGameModeName", eorEmptyString}, {"getPreviousTeamName", eorPreviousTeamName},
+        {"getSquadTeamName", eorEmptyString}, {"getTeamNameOfPlayerAtPosition", eorTeamOfTopPlayer},
+        {"getMyTeam", eorMyTeam}, {"getWinningTeam", eorWinningTeam}, {"getTicketHistorySum", eorTicketHistorySum},
         {"getKitNameFromId", eorKitName}}},
       {"Player", {}},
       {"Mod",

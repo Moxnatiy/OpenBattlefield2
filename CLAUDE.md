@@ -579,7 +579,12 @@ soldier through `tickSoldier`.
 forty methods of `Logic` with addresses (docs/functions/menu-bridge.md).
 The menu itself is the game's own `mainMenu.swf`, played by our own player
 over gameswf (docs/research/12-native-flash.md); the loading screen is the
-game's `endOfRound.swf` on the same player. Not done: the tables for the other
+game's `endOfRound.swf` on the same player, and so is the screen between rounds
+on `--connect` (docs/functions/end-of-round.md): the server's summary becomes the
+engine's end-of-round record (`setEndOfRoundInfo` 0x4994c0, `app/end_of_round`),
+shown after the summary's delay until the map changes — the score list, the
+winner and the round results are on screen; the top scores, the awards and the
+best squad are not made. Not done: the tables for the other
 sixteen objects (the approach is known and mechanical), what `c_GIMenu`
 and `c_GIEscape` do in the game, the screens other than singleplayer, and
 the chevrons on `PLAY NOW` — the movie never asks for

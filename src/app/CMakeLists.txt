@@ -16,6 +16,7 @@ add_library(obf2_app
   src/scoreboard_players.cpp
   src/spawn_circles.cpp
   src/crosshair.cpp
+  src/end_of_round.cpp
   src/ammo_hud.cpp
   src/player_hud.cpp
   src/vehicle_flight_hud.cpp

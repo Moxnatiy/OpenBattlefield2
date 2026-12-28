@@ -1,0 +1,81 @@
+#pragma once
+// The round's result as the end-of-round movie asks for it — the record
+// `SwiffHost::setEndOfRoundInfo` (BF2.exe 0x4994c0; OpenBF2
+// Menu/SwiffHostEndOfRound.cpp) builds from the server's summary block and the
+// client's own players, and `General.getListEntries` / `EndOfRound.*` in
+// SwiffPlayer.dll answer from. Notes: docs/functions/end-of-round.md.
+#include <array>
+#include <string>
+#include <vector>
+
+namespace obf2::swf {
+
+struct EndOfRound {
+  // One row of a team (`SwiffEndOfRoundPlayer`): the player's score data.
+  struct Player {
+    std::string name;
+    int rank = 0;        // the score data's rank, a -1 kept as -1
+    int kills = 0;
+    int deaths = 0;
+    int score = 0;
+    int teamScore = 0;   // rplScore
+    int cmdScore = 0;
+    bool isSquadMate = false;
+    bool isCommander = false;
+    bool isLocalPlayer = false;
+  };
+  // One of the three top players (`np<i>`, `tsp<i>`, … in the summary's text).
+  struct TopPlayer {
+    std::string name;
+    std::string team;    // his team's name, when he is among the rows
+    int rank = 0;
+    bool isLocalPlayer = false;
+    int teamScore = 0;
+    int skillScore = 0;
+    int cmdScore = 0;
+    int bulletsFired = 0;
+    int bulletsHit = 0;
+    int favouriteKit = -1;      // the kit with the longest `tk<k>p<i>`, -1 when none
+    int favouriteVehicle = -1;  // the same for `tv<v>p<i>`
+    float accuracy = 0.0f;      // hits / fired * 100, in single precision
+    std::vector<int> kits;      // every kit with a time, in kit order
+  };
+  struct Team {
+    std::string name;
+    int roundsWon = 0;
+    std::vector<Player> players;  // sorted by score
+  };
+
+  // The map the round was played on, through the host's own questions at the
+  // time (0x49b4f5..0x49b55f: `getCurrentMapName`, `…GameMode`, `…MaxPlayers`,
+  // `…Size`) — `EndOfRound.getPreviousMap*`.
+  std::string mapName;
+  std::string gameMode;
+  int mapSize = 0;
+
+  // The game logic's ticket history as the summary block left it
+  // (`EndOfRoundInfo::setFromDataBlock`, OpenBF2 Game/EndOfRoundInfo.cpp): a
+  // round per row, its map and both teams' tickets.
+  struct Round {
+    std::string map;
+    std::array<int, 2> tickets{};
+  };
+  std::vector<Round> ticketHistory;
+
+  int winner = 0;       // the score manager's, 1-based
+  int victoryType = 0;  // 3 when a team won
+  std::array<TopPlayer, 3> topPlayers;
+  std::array<Team, 2> teams;
+};
+
+// The localisation keys of a kit and a vehicle type by number (SwiffPlayer.dll's
+// tables beside the favourite-equipment lists; OpenBF2 SwiffPlayer.cpp
+// `kFavouriteKitKeys`, `kFavouriteVehicleKeys`).
+inline constexpr std::array<const char*, 7> kEndOfRoundKitKeys = {
+    "BFHQ_antitank", "BFHQ_assault", "BFHQ_engineer", "BFHQ_medic",
+    "BFHQ_specops", "BFHQ_support", "BFHQ_sniper"};
+inline constexpr std::array<const char*, 7> kEndOfRoundVehicleKeys = {
+    "BFHQ_armor", "BFHQ_aviator", "BFHQ_airdefence", "BFHQ_helicopter",
+    "BFHQ_transport", "BFHQ_artillery", "BFHQ_grounddefense"};
+
+}  // namespace obf2::swf
