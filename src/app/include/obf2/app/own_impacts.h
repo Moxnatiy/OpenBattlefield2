@@ -38,7 +38,9 @@ class OwnImpacts {
     renderer_ = &renderer;
     voices_ = voices;
   }
-  // A round left `weapon`: find where the view's line meets the world.
+  // A round left `weapon`: find where the line from `eye` along `direction`
+  // meets the world. Ours start at the eye along the view; another soldier's
+  // or a vehicle gun's at its muzzle along its barrel (world_view.h).
   void shot(const session::RemoteWorld& remote, const game::ObjectTemplate* weapon, Vec3f eye,
             Vec3f direction);
   // Once a frame: the impacts found since the last one become effects and

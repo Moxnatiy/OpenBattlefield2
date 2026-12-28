@@ -731,6 +731,7 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
   obf2::app::OwnImpacts ownImpacts;
   if (remote != nullptr) {
     ownImpacts.init(files, *renderer, &worldView.voices());
+    worldView.setImpacts(&ownImpacts);
     // The server names the level on `--connect`.
     const std::string& levelName = remote->levelName.empty() ? args.levelName : remote->levelName;
     std::printf("  reverb: %s\n", environmentAudio.load(files, levelName)
@@ -2350,7 +2351,7 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
   ownImpacts.release(*renderer);
   worldView.release(*renderer);
   if (remote != nullptr) {
-    std::printf("  our rounds' impacts: %d, marks made %d\n", ownImpacts.impacts(), ownImpacts.marks());
+    std::printf("  rounds' impacts (ours and other players'): %d, marks made %d\n", ownImpacts.impacts(), ownImpacts.marks());
     std::printf("  weapon sounds played: %d (reverb %s)\n", weaponSounds.played(),
                 environmentAudio.ready() ? "on" : "off");
     std::printf("  first person: rounds fired %u, actions with the fire button %d, "

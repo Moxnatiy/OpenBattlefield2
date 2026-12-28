@@ -30,9 +30,17 @@ void OwnImpacts::shot(const session::RemoteWorld& remote, const game::ObjectTemp
   const auto wall = remote.collision->segmentContact(eye, ray, eye + ray * 0.5f, kReach * 0.5f);
   const auto ground = remote.terrain ? remote.terrain->castSegment(eye, eye + ray) : std::nullopt;
   if (ground && (!wall || length(ground->point - eye) < length(wall->point - eye))) {
-    // The terrain's material map is not read (CLAUDE.md, "the soldier in the
-    // air"): a round into the ground leaves nothing.
-    ++impacts_;
+    // The terrain's surface is its material map's cell (`Level::materialAt`,
+    // `getMaterialInWorldCoords` PE 0x6a9070), the same material numbers the
+    // soldier's friction takes from it. Outside the map nothing is left.
+    const int surface = remote.terrain->materialAt(ground->point);
+    if (surface < 0) {
+      ++impacts_;
+      return;
+    }
+    if (pending_.size() == kMaxPending) pending_.pop_front();
+    pending_.push_back({ground->point, ground->normal, projectileMaterial, static_cast<std::uint16_t>(surface),
+                        remote.roundResets});
     return;
   }
   if (!wall || !wall->worldMaterial) return;
@@ -68,7 +76,7 @@ void OwnImpacts::draw(const session::RemoteWorld& remote, Vec3f eye, const Mat4&
     decals_.add(*files_, remote.registry, *renderer_, impact.projectileMaterial, impact.surfaceMaterial,
                 impact.point, impact.normal);
     if (impacts_ <= 5) {
-      std::printf("  our round hit material %u (round's %d) at %.2f %.2f %.2f: effect '%.*s', %s\n",
+      std::printf("  a round hit material %u (round's %d) at %.2f %.2f %.2f: effect '%.*s', %s\n",
                   static_cast<unsigned>(impact.surfaceMaterial), impact.projectileMaterial, impact.point.x,
                   impact.point.y, impact.point.z, static_cast<int>(name.size()), name.data(),
                   decals_.count() > before ? "marked" : "no mark");
