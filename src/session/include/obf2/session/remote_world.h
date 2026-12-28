@@ -2823,13 +2823,21 @@ struct RemoteWorld {
                   controlPointHudEvents.push_back({remote.number == 64, word(0), word(4)});
                   continue;
                 }
-                if (unhandledHud.insert(remote.number).second) {
+                // The kinds acted on elsewhere: 16 (the squad invitation) and 43
+                // (a unit spotted) in the world (bf2_world.cpp), 33..35, 40..42,
+                // 74, 75 and 83 by receiveCommanderHud, 46..50 by
+                // receiveSpecialistCall.
+                const auto number = remote.number;
+                const bool handled = number == 16 || number == 43 || (number >= 33 && number <= 35) ||
+                                     (number >= 40 && number <= 42) || (number >= 46 && number <= 50) ||
+                                     number == 74 || number == 75 || number == 83;
+                if (!handled && unhandledHud.insert(remote.number).second) {
                   const char* name = obf2::net::bf2::hudEventName(remote.number);
                   std::printf("  NOT HANDLED: HUD event %u %s%s (first of its kind)\n",
                               remote.number, name != nullptr ? name : "(unregistered)",
                               remote.value ? (" = " + std::to_string(*remote.value)).c_str() : "");
                 }
-                ++unhandledHudCount;
+                if (!handled) ++unhandledHudCount;
                 receiveCommanderHud(remote);
                 receiveSpecialistCall(remote);
                 // `ECHudHECommanderInvitation` (35, hudEventName): the server offers

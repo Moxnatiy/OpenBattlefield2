@@ -244,7 +244,24 @@ class WorldView {
   // into its moving parts (uploadVehicleParts).
   const gfx::GpuMesh* worldObjectMesh(const std::string& name, float distance = 0.0f);
   // The control points' flags on their poles (`ControlPoint::addFlags`).
-  void collectFlags(std::vector<gfx::MeshRenderer::DrawItem>& out, const Vec3f& eye);
+  void collectFlags(std::vector<gfx::MeshRenderer::DrawItem>& out, const Vec3f& eye, float step);
+  // A flag template as an `AnimatedBundle`: its skinned mesh, its skeleton
+  // (`ObjectTemplate.skeleton`) and its animation system (`animationSystem1P`,
+  // Common/Flags/AnimationSystem.inc). Each flag on screen has its own player.
+  struct FlagLook {
+    gfx::GpuMesh gpu;
+    mesh::Skeleton skeleton;
+    const anim::System* system = nullptr;
+    bool ready = false;
+  };
+  struct DrawnFlag {
+    const FlagLook* look = nullptr;
+    anim::Player player;
+    std::vector<mesh::Mat4> pose;
+  };
+  const FlagLook* flagLook(const std::string& name);
+  std::map<std::string, FlagLook> flagLooks_;
+  std::map<std::uint16_t, DrawnFlag> drawnFlags_;
   // The highest point of a template's geometry, in its own frame; cached.
   float templateTop(const std::string& name);
   std::unordered_map<std::string, float> templateTops_;

@@ -1293,7 +1293,40 @@ float WorldView::templateTop(const std::string& name) {
   return top;
 }
 
-void WorldView::collectFlags(std::vector<gfx::MeshRenderer::DrawItem>& out, const Vec3f& eye) {
+const WorldView::FlagLook* WorldView::flagLook(const std::string& name) {
+  if (const auto found = flagLooks_.find(name); found != flagLooks_.end()) {
+    return found->second.ready ? &found->second : nullptr;
+  }
+  FlagLook look;
+  const game::ObjectTemplate* definition = registry_->find(name);
+  std::optional<mesh::RenderMesh> bind;
+  std::optional<mesh::Skeleton> skeleton;
+  if (definition != nullptr) {
+    // `AnimatedBundleTemplate`'s three authoring methods (OpenBF2
+    // AnimatedBundleTemplate.h): `skeleton`, `animationSystem1P`, `animationSystem3P`.
+    // flag_us.tweak names the skeleton and the 1P system only.
+    const std::string path = game::resolveGeometryPath(*files_, definition->file,
+                                                       std::string(definition->text("geometry")));
+    if (!path.empty()) bind = game::loadMesh(*files_, path, 0, 0, false);
+    if (const auto bytes = files_->read(normalizeAssetPath(std::string(definition->text("skeleton"))))) {
+      skeleton = mesh::loadSkeleton(*bytes);
+    }
+    look.system = animationSystem(std::string(definition->text("animationsystem1p")));
+  }
+  if (bind && skeleton && look.system != nullptr) {
+    look.skeleton = std::move(*skeleton);
+    if (const auto uploaded = renderer_->upload(*bind, resolve_)) look.gpu = *uploaded;
+    look.ready = look.gpu.vertices != nullptr && look.gpu.skin != nullptr;
+  }
+  std::printf("  flag look %s: mesh %d, skeleton %d, animation system %d, %s\n", name.c_str(),
+              bind ? 1 : 0, look.skeleton.bones.empty() ? 0 : 1, look.system != nullptr ? 1 : 0,
+              look.ready ? "skinned on the gpu" : "drawn still");
+  auto& stored = flagLooks_.emplace(name, std::move(look)).first->second;
+  return stored.ready ? &stored : nullptr;
+}
+
+void WorldView::collectFlags(std::vector<gfx::MeshRenderer::DrawItem>& out, const Vec3f& eye,
+                             float step) {
   // Each control point's flags (`ControlPoint::addFlags`, OpenBF2 ControlPoint.cpp):
   // one per team slot, children of the point; the one of the team the point
   // shows (`setFlag`, the networkable's flag team) is drawn, the others are
@@ -1330,6 +1363,38 @@ void WorldView::collectFlags(std::vector<gfx::MeshRenderer::DrawItem>& out, cons
                   static_cast<unsigned>(id), name.c_str(), team, pole, height,
                   flag != nullptr ? "" : " (no mesh)");
     }
+    // The flag waves: its animation system's root trigger plays `flag_idle`
+    // (Common/Flags/AnimationSystem.inc). Which update of the `AnimatedBundle`
+    // object drives it is not read (no reconstruction of its `handleUpdate`): ours
+    // steps it each frame from the default state.
+    if (const FlagLook* look = flagLook(name)) {
+      DrawnFlag& drawn = drawnFlags_[id];
+      if (drawn.look != look) {
+        drawn = DrawnFlag{};
+        drawn.look = look;
+        drawn.player.setLengthOf([this, look](const std::string& path) {
+          if (const float set = look->system->lengthOf(path); set > 0.0f) return set;
+          const mesh::BoneAnimation* clip = clipAt(path);
+          return clip != nullptr ? clip->duration() : 0.0f;
+        });
+      }
+      drawn.player.update(*look->system, anim::State{}, step);
+      std::vector<mesh::PoseStage> stages;
+      for (const anim::PlayingAnimation& playing : drawn.player.playing()) {
+        if (playing.weight <= 0.001f) continue;
+        const mesh::BoneAnimation* clip = clipAt(playing.path);
+        if (clip == nullptr || clip->frameCount == 0) continue;
+        const float set = look->system->lengthOf(playing.path);
+        const float frameAt = set > 0.0f ? playing.time / set * static_cast<float>(clip->frameCount)
+                                         : playing.time * mesh::kAnimationFramesPerSecond;
+        stages.push_back(mesh::PoseStage{clip, frameAt, playing.weight});
+      }
+      drawn.pose = mesh::poseSkeleton(look->skeleton, stages);
+      gfx::MeshRenderer::DrawItem item{&look->gpu, translation(at)};
+      item.pose = &drawn.pose;
+      out.push_back(item);
+      continue;
+    }
     if (flag != nullptr) {
       out.push_back(gfx::MeshRenderer::DrawItem{flag, translation(at)});
     }
@@ -1340,7 +1405,7 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
                         float frameStep, const Vec3f& eye, const Mat4& view) {
   if (!boxesReady_ || remote_ == nullptr) return;
   showDetonations(eye, view, frameStep);
-  collectFlags(out, eye);
+  collectFlags(out, eye, frameStep);
   const bool tracing = frame >= options_.traceFrom && frame < options_.traceFrom + options_.traceFrames;
   // A round reset drops every vehicle's motion. Its own counter: the seat
   // camera's (`cameraRound_`) moves only while we sit in a vehicle, and compared

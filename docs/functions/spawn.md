@@ -145,5 +145,13 @@ was drawn — and collided — where the flag stands. `RemoteWorld::objectTempla
 now names no number at or above the first control point's, and names a control
 point by its first child.
 
-Not done: the flag's waving (its `AnimatedBundle`, `flag_setup.ske`,
-`Common/Flags/AnimationSystem.inc`), the flag's rotation with the wind.
+The flag waves: a flag template is an `AnimatedBundle` (flag_us.con) with a
+skinned mesh, `ObjectTemplate.skeleton Objects\Common\Flags\flag_setup.ske` and
+`animationSystem1P Objects\Common\Flags\AnimationSystem.inc`, whose root trigger
+plays the bundle `flag_idle` (`flag_idle.baf`). Ours (`WorldView::flagLook`) gives
+each drawn flag its own player stepped every frame from the default state and
+poses the mesh with it; live, the US flag at the gas station changes shape between
+frames. Which update of the `AnimatedBundle` object drives its system in the
+engine is not read (OpenBF2 has the template only).
+
+Not done: the flag's rotation with the wind.
