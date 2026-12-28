@@ -23,6 +23,7 @@
 #include "obf2/app/command_line.h"
 #include "obf2/app/scripted_input.h"
 #include "obf2/app/hosted_game.h"
+#include "obf2/app/end_of_round.h"
 #include "obf2/app/loading_screen.h"
 #include "obf2/app/main_menu.h"
 #include "obf2/app/combat_feedback.h"
@@ -841,6 +842,12 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
   float frameStep = 1.0f / 60.0f;
   // Whether the squad name box holds the keyboard (the frame loop hands it over).
   bool squadNameEditing = false;
+  // The screen between two rounds (obf2/app/loading_screen.h): opened once the
+  // server's end-of-round summary has waited out its delay, shown until the map
+  // changes. Declared here: the frame loop draws it.
+  obf2::app::LoadingScreen betweenRounds;
+  std::optional<std::chrono::steady_clock::time_point> summaryAt;
+  bool betweenRoundsOpened = false;
   while (device->pumpEvents()) {
     {
       const auto nowFrame = std::chrono::steady_clock::now();
@@ -992,6 +999,51 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
       // The game tick runs whether we have a soldier or not; with one, the
       // soldier's branch below runs the same ticks.
       if (!remote->soldierPosition()) remote->predict(frameStep);
+    }
+
+    // `setEndOfRoundInfo` (BF2.exe 0x4994c0) posts `EnableBetweenRounds` with the
+    // summary's delay; its handler opens the between-rounds movie in place of the
+    // game's own frame (OpenBF2 ModuleRegistry.cpp, ECMenu 9).
+    if (remote != nullptr && remote->endOfRoundInfo && !betweenRoundsOpened) {
+      const auto now = std::chrono::steady_clock::now();
+      if (!summaryAt) summaryAt = now;
+      const double waited = std::chrono::duration<double>(now - *summaryAt).count();
+      if (waited >= remote->endOfRoundInfo->delaySeconds) {
+        obf2::app::EndOfRoundInput eor;
+        if (remote->endOfRound) {
+          eor.winner = remote->endOfRound->winner;
+          eor.victoryType = remote->endOfRound->victoryType;
+        }
+        if (level) eor.teamNames = {level->teamNames[1], level->teamNames[2]};
+        // `TeamScore::m_roundsWon` is not read on our side: 0.
+        eor.players = obf2::app::scoreboardPlayers(remote->world.players(), remote->world.ownPlayer(),
+                                                   remote->combatAlive());
+        eor.localIndex = remote->world.ownPlayer();
+        const swf::EndOfRound record = obf2::app::buildEndOfRound(*remote->endOfRoundInfo, eor);
+        const bool opened = betweenRounds.openBetweenRounds(
+            files, engine, remote->levelName, remote->serverGameMode, remote->serverSize, record,
+            [remote] { return remote->gameStatus; });
+        std::printf("  between rounds: %s after %.1f s (delay %d), winner %d, victory type %d, rows %zu + %zu\n",
+                    opened ? "the end-of-round movie is open" : "the movie did not open", waited,
+                    remote->endOfRoundInfo->delaySeconds, record.winner, record.victoryType,
+                    record.teams[0].players.size(), record.teams[1].players.size());
+        betweenRoundsOpened = true;
+      }
+    }
+    if (betweenRounds.isOpen()) {
+      const char* saveTo = nullptr;
+      for (const auto& [at, file] : args.screenshotAt) {
+        if (at == frame) saveTo = file.c_str();
+      }
+      betweenRounds.frame(*device, *renderer, saveTo);
+      if (saveTo != nullptr) std::printf("screenshot: %s (frame %d, between rounds)\n", saveTo, frame);
+      if (remote != nullptr && remote->levelChanged) {
+        std::printf("  the server changed the map at frame %d: this level's session ends\n", frame);
+        break;
+      }
+      ++frame;
+      if (args.frames > 0 && frame >= args.frames) break;
+      continue;
     }
 
     auto acquired = device->beginFrame();
@@ -2174,6 +2226,7 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
     if (args.frames > 0 && frame >= args.frames) break;
   }
 
+  betweenRounds.release(*renderer);
   for (auto& pieces : dynamicPieces) {
     for (OwnedPiece& piece : pieces) renderer->release(piece.mesh);
   }

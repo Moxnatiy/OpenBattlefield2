@@ -13,6 +13,8 @@
 // itself is still one thread, so the screen moves only at those points — the
 // engine repaints from its load callback up to thirty times a second.
 #include <chrono>
+#include <functional>
+#include <optional>
 #include <string>
 
 #include "obf2/app/menu_movie.h"
@@ -31,12 +33,17 @@ class LoadingScreen {
   // answers from the engine's settings and dictionary like the menu's does.
   bool open(FileSystem& files, engine::Engine& engine, const std::string& level, const std::string& mode,
             int size);
+  // The movie between two rounds, with the last round's record.
+  bool openBetweenRounds(FileSystem& files, engine::Engine& engine, const std::string& level,
+                         const std::string& mode, int size, swf::EndOfRound record,
+                         std::function<int()> gameStatus);
   bool isOpen() const { return movie_.isOpen(); }
 
   engine::LoadStat& stat() { return stat_; }
 
   // One frame: pump the window, step the movie, draw it, present.
-  void frame(gfx::Device& device, gfx::MeshRenderer& renderer);
+  // `saveTo`: this frame saved to that file as well (`--screenshot-at`).
+  void frame(gfx::Device& device, gfx::MeshRenderer& renderer, const char* saveTo = nullptr);
 
   // The load is over: the flag goes off and the movie is stepped until it says
   // `readyToPlay` (its JOIN GAME button), Escape is pressed, the window is
@@ -47,6 +54,9 @@ class LoadingScreen {
   void release(gfx::MeshRenderer& renderer);
 
  private:
+  bool openMovie(FileSystem& files, engine::Engine& engine, const std::string& level, const std::string& mode,
+                 int size, std::optional<swf::EndOfRound> record, std::function<int()> gameStatus);
+
   MenuMovie movie_;
   swf::Host host_;
   engine::LoadStat stat_;

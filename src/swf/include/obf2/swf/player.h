@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+#include "obf2/swf/end_of_round.h"
+
 namespace obf2::swf {
 
 // What the bridge needs from the engine. Everything the menu shows comes from
@@ -73,6 +75,13 @@ struct Host {
     std::function<std::string()> currentFile;  // Client.getCurrentLoadFile
     std::function<void()> readyToPlay;         // Logic.readyToPlay
   } loading;
+
+  // The last round's result (`SwiffHost` +0x7bc, set by `setEndOfRoundInfo`,
+  // BF2.exe 0x4994c0); empty before a round has ended.
+  std::optional<EndOfRound> endOfRound;
+  // The game's status as the host keeps it (`getGameStatus`, the
+  // `Client.getEORType` question); 0 while it is not known.
+  std::function<int()> gameStatus;
 };
 
 class Player {
