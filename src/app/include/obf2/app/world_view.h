@@ -105,6 +105,7 @@ class WorldView {
   // has a weapon, kept while it stays so; where it was last drawn.
   std::optional<Vec3f> watchGunner(const Vec3f& from);
   int vehicleRounds() const { return vehicleRounds_; }
+  int detonationsShown() const { return detonationsShown_; }
   // The point lights its effect bundles have on (SmokeFlare::lights): the
   // grenades' blasts and the effects the cells start.
   void effectLights(std::vector<gfx::MeshRenderer::EffectLight>& out) const;
@@ -510,7 +511,9 @@ class WorldView {
   void showDetonations(const Vec3f& eye, const Mat4& view, float frameStep);
   void gunSound(std::uint16_t id, const game::ObjectTemplate* weapon, const Vec3f& at, const Vec3f& eye,
                 const Mat4& view);
-  SmokeFlare grenadeBlast_{"e_exp_grenade"};
+  // Each projectile's `detonation.endEffectTemplate` (e_exp_grenade for the
+  // hand grenade, e_exp_medium for a tank's shell), by template name.
+  std::map<std::string, SmokeFlare, std::less<>> endEffects_;
   std::map<std::string, SmokeFlare, std::less<>> cellEffects_;  // by template name
   std::map<std::string, SmokeFlare, std::less<>> gunSounds_;    // by Sound template name
   BulletDecals scorches_;

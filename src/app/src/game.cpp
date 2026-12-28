@@ -2286,8 +2286,8 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
     // `--screenshot-on-gun`: three frames from each vehicle round shown.
     std::string gunShot;
     if (!args.screenshotOnGun.empty() && remote != nullptr && gunShotsTaken < 24) {
-      if (worldView.vehicleRounds() != gunRoundsSeen) {
-        gunRoundsSeen = worldView.vehicleRounds();
+      if (worldView.vehicleRounds() + worldView.detonationsShown() != gunRoundsSeen) {
+        gunRoundsSeen = worldView.vehicleRounds() + worldView.detonationsShown();
         gunShotFrames = 3;
       }
       if (gunShotFrames > 0 && shotHere == nullptr) {

@@ -138,3 +138,20 @@ throw at the reported position, with six sprite emitters and audio queued.
   collision mesh into the movable collision like any object's
   (`syncMovableCollision`). **Not established.**
 * The two detonation fields' meaning (above).
+
+## Every detonation's end effect (28 December)
+
+`WorldView::showDetonations` no longer keeps to the hand grenade. Every
+detonation record looks up the projectile's `detonation.endEffectTemplate` and
+plays it where the projectile went off:
+
+- `ushgr_m67.tweak` names `e_exp_grenade`;
+- `USTNK_M1A2.tweak` names `e_exp_medium`.
+
+There is one `SmokeFlare` per effect name. The material cell's effect, sound and
+scorch follow as before, when `useMMOnEndEffect` is set.
+
+**Measured on the live server.** One 5000-frame run created 2 projectiles and
+saw 1 detonation, so few of the projectiles fired are ghosted. A LAV-25's 25 mm
+rounds made none of their own: their muzzle flashes show, their impacts do not.
+How the client shows the impacts of rounds it is never sent is not read.
