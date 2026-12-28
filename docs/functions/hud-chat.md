@@ -64,3 +64,43 @@ Live: `game.sayAll` from rcon came as channel 12, type 1, and is drawn green
 (kind 6) above the kill lines. Not ours yet: sending chat (the say boxes), the
 ignore list, the commander's chat list (data 7), the radio (`RadioMessageEvent`
 20, event 13), the history to the console.
+
+## The capture lines (HUD events 64 and 65)
+
+The server's `ControlPoint::setTeam` sends `ECHudHEControlPointTaken` (64) to
+the players of the team that took a point and `ECHudHEControlPointLost` (65) to
+the others; a point lost to neutral tells its old team 65. The payload is eight
+bytes: the point's `controlPointId` and the player who took it (+0x178). (OpenBF2
+`ControlPoint.cpp`; its addresses are the reference, not re-read here.)
+
+The client's handler (`BF2HudManager`, OpenBF2 `BF2HudManagerHudEvents.cpp`):
+both drop the event unless the point may be captured by both teams
+(`getAllowCaptureByTeam(1) && (2)`), there is a local human player and the game is
+playing (status 1). Then:
+
+* 64: only when the capturing player is on our team —
+  `AUTO_RULES_wecapturedacp` with `#CPNAME#` and `#PLAYERNAME#`, and the
+  commander's radio line of the same name;
+* 65: the point still ours on this client — `AUTO_RULES_welostacp` and the
+  radio line; neutral — `AUTO_RULES_cptaken`; another team's — nothing.
+
+Both go out through `addTeamChat(text, local, local team)`, `HudChat::addGameMessage`.
+The point's name is its `setControlPointName` key through the lexicon
+(`CPNAME_SK_SP16_hotel` → Hotel).
+
+Ours: the session queues the events (`RemoteWorld::controlPointHudEvents`),
+`app::updateLiveHud` finds the point and the player, `hud::controlPointLine`
+decides the line. Not done: the radio line; the local player's squad colour in
+`selectPlayerColours`. The point's team the client sees is the one its ghost last
+set — whether the original handles the event before or after a record in the
+same packet changes the team is not established.
+
+On the client the ghost's 0x08 (team 1's flag) is applied to team 0 and dropped
+(`setAllowCaptureByTeam(0, …)`), so team 1 keeps its constructor's true.
+
+Live (the local rig, Strike at Karkand coop): "D. Sundberg captured the Square
+control point" under the kill feed.
+
+`ChatListShow`, which the list hangs on, is the information layer's constructor's
+true (0x468dd0, +0x1ae). Nothing set it on our side: until it did, no chat line —
+kills, chat, captures — was ever on screen.

@@ -128,9 +128,58 @@ void testAwardWindow() {
   CHECK(!hud.variables()["ShowRankUpIcon"]);
 }
 
+// The capture lines (hud::controlPointLine, BF2HudManager's HUD events 64 and
+// 65). The texts are the game's (Localization/English/English.utxt:436, 3117, 3119).
+void testControlPointLines() {
+  const std::map<std::string, std::string, std::less<>> lexicon = {
+      {"AUTO_RULES_wecapturedacp", "#PLAYERNAME# captured the #CPNAME# control point"},
+      {"AUTO_RULES_welostacp", "We've lost control of the #CPNAME# outpost"},
+      {"AUTO_RULES_cptaken", "The enemy has taken control of #CPNAME#"},
+      {"CP_GAS", "Gas Station"}};
+  const auto localize = [&](std::string_view key) {
+    const auto found = lexicon.find(key);
+    return found != lexicon.end() ? found->second : std::string(key);
+  };
+  hud::Manager::Local local;
+  local.id = 3;
+  local.team = 2;
+  hud::Manager::ControlPointNotice notice;
+  notice.taken = true;
+  notice.pointKnown = true;
+  notice.pointNameKey = "CP_GAS";
+  notice.playerKnown = true;
+  notice.playerName = "Alpha";
+  notice.playerTeam = 2;
+  notice.gameStatus = 1;
+  CHECK_EQ(hud::controlPointLine(notice, local, localize),
+           std::string("Alpha captured the Gas Station control point"));
+  // An enemy's capture is not told by 64; nor anything outside play.
+  notice.playerTeam = 1;
+  CHECK(hud::controlPointLine(notice, local, localize).empty());
+  notice.playerTeam = 2;
+  notice.gameStatus = 2;
+  CHECK(hud::controlPointLine(notice, local, localize).empty());
+  notice.gameStatus = 1;
+  // 65: ours still → lost; neutral → the enemy has taken; theirs → nothing.
+  notice.taken = false;
+  notice.pointTeam = 2;
+  CHECK_EQ(hud::controlPointLine(notice, local, localize),
+           std::string("We've lost control of the Gas Station outpost"));
+  notice.pointTeam = 0;
+  CHECK_EQ(hud::controlPointLine(notice, local, localize),
+           std::string("The enemy has taken control of Gas Station"));
+  notice.pointTeam = 1;
+  CHECK(hud::controlPointLine(notice, local, localize).empty());
+  // A point one team may not capture says nothing.
+  notice.pointTeam = 2;
+  notice.captureByBothTeams = false;
+  CHECK(hud::controlPointLine(notice, local, localize).empty());
+}
+
 }  // namespace
 
 TEST_MAIN({
+  testControlPointLines();
   testAwardWindow();
   testWeaponOnFoot();
   testWeaponWithoutHudOnFoot();

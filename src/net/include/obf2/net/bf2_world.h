@@ -397,8 +397,13 @@ class WorldView {
     bool neutral = false;
     float takeOverCounter = 0.0f;
     float takeOverPerSecond = 0.0f;
-    bool captureByTeam1 = false;
-    bool captureByTeam2 = false;
+    // The point's `allowCaptureByTeam`, true until a record says otherwise
+    // (`ControlPoint`'s constructor, client PE 0x5eaa10: +0x170, +0x171). The
+    // client applies the ghost's 0x08 to "team 0" — out of range, so dropped —
+    // and 0x10 to team 2 (OpenBF2 ControlPointNetworkable.cpp, `setAllowCaptureByTeam(0, …)`):
+    // team 1's flag on the client stays its constructor's.
+    bool captureByTeam1 = true;   // as the wire sent it; the client's own is always true
+    bool captureByTeam2 = true;
     int flagTeam = 0;
     int capturingState = 0;
     int records = 0, recordsExact = 0;

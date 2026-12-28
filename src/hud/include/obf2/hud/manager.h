@@ -264,6 +264,23 @@ class Manager {
     bool commander = false;
   };
   void killedBy(const Kill& kill, const Local& local);
+  // `ECHudHEControlPointTaken` (64) and `…Lost` (65) as `BF2HudManager`'s HUD
+  // event handler takes them (OpenBF2 BF2HudManagerHudEvents.cpp, cases 64 and
+  // 65): a team line in the chat. What the caller looks up: the point (its
+  // `setControlPointName` key and its team on this client), the player.
+  struct ControlPointNotice {
+    bool taken = false;
+    bool pointKnown = false;
+    std::string pointNameKey;
+    int pointTeam = 0;
+    bool captureByBothTeams = true;  // `getAllowCaptureByTeam(1) && (2)`
+    bool playerKnown = false;
+    std::string playerName;
+    int playerTeam = 0;
+    int gameStatus = 0;              // the game logic's; 1 is playing
+  };
+  // Returns the line shown, empty when the handler drops the event.
+  std::string controlPointEvent(const ControlPointNotice& notice, const Local& local);
   // A chat string the server sent, as `Game::outputChatString` (OpenBF2
   // Game/Main/Game.cpp) routes it: channels 12 and 13 always, the others only
   // with a local player; type 0 and 1 are game lines, 2 a player's chat, 3 a
@@ -411,5 +428,10 @@ class Manager {
   std::array<std::size_t, 3> lastSpawnShape_{};
   bool ingameReported_ = false;
 };
+
+// The line `Manager::controlPointEvent` shows, or empty when the handler drops
+// the event; `localize` is the lexicon.
+std::string controlPointLine(const Manager::ControlPointNotice& notice, const Manager::Local& local,
+                             const std::function<std::string(std::string_view)>& localize);
 
 }  // namespace obf2::hud

@@ -17,6 +17,7 @@
 #include <utility>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <functional>
 #include <map>
@@ -674,6 +675,16 @@ struct RemoteWorld {
   // The chat strings the server sent, assembled; the application takes them.
   obf2::net::bf2::ChatAssembler chatStrings;
   std::vector<obf2::net::bf2::ChatString> chats;
+  // `ECHudHEControlPointTaken` (64) and `…Lost` (65) as they came: the server's
+  // `ControlPoint::setTeam` sends the point's `controlPointId` and the player
+  // who took it (+0x178) as eight bytes (OpenBF2 ControlPoint.cpp). The
+  // application hands them to the HUD (live_hud.h).
+  struct ControlPointHudEvent {
+    bool taken = false;   // 64; 65 is lost
+    int controlPointId = 0;
+    int player = -1;
+  };
+  std::vector<ControlPointHudEvent> controlPointHudEvents;
   struct RadioMessage {
     std::string name, caption, sample, localSample;
     int localFlags = 0;
@@ -2800,9 +2811,18 @@ struct RemoteWorld {
                 continue;
               }
               if (remote.category == obf2::net::bf2::kHudCategory) {
-                // The HUD's events: none is acted on yet. Each kind is logged once
-                // per session, by name, so the list of what the HUD misses builds
-                // itself from live runs.
+                // The HUD's events. 64 and 65 (the capture lines) go to the HUD;
+                // every other kind is logged once per session, by name, so the
+                // list of what the HUD misses builds itself from live runs.
+                if ((remote.number == 64 || remote.number == 65) && remote.data.size() >= 8) {
+                  const auto word = [&](std::size_t at) {
+                    std::int32_t value = 0;
+                    std::memcpy(&value, remote.data.data() + at, sizeof value);
+                    return value;
+                  };
+                  controlPointHudEvents.push_back({remote.number == 64, word(0), word(4)});
+                  continue;
+                }
                 if (unhandledHud.insert(remote.number).second) {
                   const char* name = obf2::net::bf2::hudEventName(remote.number);
                   std::printf("  NOT HANDLED: HUD event %u %s%s (first of its kind)\n",

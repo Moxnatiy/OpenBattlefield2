@@ -189,6 +189,12 @@ bool Manager::load(FileSystem& files, engine::Engine& engine, const level::Level
   // Without it the capture points' bars are not visible. Debt.
   variables_["CPInterfaceEnabled"] = true;
 
+  // The chat's list (`ChatList`, HudElementsChat.con) hangs on `ChatListShow`,
+  // which the information layer's constructor (0x468dd0) sets true at its +0x1ae
+  // (OpenBF2 HudInformationLayer.cpp; docs/functions/hud-chat.md). Without it the
+  // kill feed, the chat and the capture lines were never on screen.
+  variables_["ChatListShow"] = true;
+
   // The bar across the top of the spawn screen — `SpawnInfo` in
   // `HudElementsSpawn.con`: the plate `TopMiddleBar` at 250,0 270x19 and the
   // caption `TimeToSpawn` on `SpawnInfoString` over it. The caption is chosen by
@@ -1170,6 +1176,52 @@ void Manager::chatString(const ChatLine& line, bool hasLocalPlayer) {
       std::printf("  HUD chat: unknown message type %d\n", line.type);
       return;
   }
+}
+
+std::string controlPointLine(const Manager::ControlPointNotice& notice, const Manager::Local& local,
+                             const std::function<std::string(std::string_view)>& localize) {
+  // OpenBF2 BF2HudManagerHudEvents.cpp, cases 64 and 65 of the HUD event handler.
+  // Both drop the event unless the point lets both teams capture it, there is a
+  // local human player and the game is playing (status 1).
+  if (!notice.pointKnown || !notice.captureByBothTeams || local.id < 0 || notice.gameStatus != 1) {
+    return {};
+  }
+  const auto replace = [](std::string text, std::string_view token, const std::string& with) {
+    const std::size_t at = text.find(token);
+    if (at != std::string::npos) text.replace(at, token.size(), with);
+    return text;
+  };
+  const std::string pointName = localize(notice.pointNameKey);
+  if (notice.taken) {
+    // 64: only a capture by our own team is told, with the player's name.
+    if (!notice.playerKnown || notice.playerTeam != local.team) return {};
+    return replace(replace(localize("AUTO_RULES_wecapturedacp"), "#CPNAME#", pointName),
+                   "#PLAYERNAME#", notice.playerName);
+  }
+  // 65: the point still ours on this client is "we lost"; a neutral one is
+  // "the enemy has taken"; another team's point is not told.
+  bool lost = false;
+  if (notice.pointTeam != 0) {
+    if (notice.pointTeam != local.team) return {};
+    lost = true;
+  }
+  return replace(localize(lost ? "AUTO_RULES_welostacp" : "AUTO_RULES_cptaken"), "#CPNAME#",
+                 pointName);
+}
+
+std::string Manager::controlPointEvent(const ControlPointNotice& notice, const Local& local) {
+  const std::string text = controlPointLine(notice, local, [this](std::string_view key) {
+    return std::string(engine_->lexicon().text(key));
+  });
+  if (text.empty()) return text;
+  // `addTeamChat(text, local, local team)` → `HudChat::addGameMessage`. The local
+  // player's squad colour is not looked up here: the commander's alone is passed.
+  // The commander's radio line (`localRadioMessage(TCCommander, …)`) is not played.
+  const Chat::Speaker speaker{local.commander, false};
+  chat_.setLocalTeam(local.team);
+  chat_.addGameMessage(text, &speaker, local.team);
+  std::printf("  HUD control point %s: %s\n", notice.taken ? "taken" : "lost", text.c_str());
+  return text;
 }
 
 void Manager::killedBy(const Kill& kill, const Local& local) {
