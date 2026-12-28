@@ -1586,22 +1586,37 @@ std::optional<EngineNetState> readEngineNetworkable(BitReader& reader, const Des
 }
 
 // SpringNetworkable::setNetUpdate (Linux 0x5e0080): one bit; when set two
-// high-compressed vectors at 0.002 (0xb6db18), then with +0x74 one bit and,
-// when that is 1, 16 bits mapped to -1..1.
-bool skipSpringNetworkable(BitReader& reader, const DescriptorMember& member) {
+// high-compressed vectors at 0.002 (0xb6db18) — the position and the
+// deflection — then with +0x74 one bit and, when that is 1, 16 bits t with the
+// spin (2t/65535 − 1) × 256, zero within 3.0518044e-05 of it.
+std::optional<SpringNetState> readSpringNetworkable(BitReader& reader, const DescriptorMember& member) {
+  SpringNetState state;
   const auto changed = reader.readBits(1);
-  if (!changed) return false;
-  if (!*changed) return true;
-  if (!reader.readHighCompressedVector({}, 0.002f) || !reader.readHighCompressedVector({}, 0.002f)) return false;
-  if (!member.springExtra) return true;
+  if (!changed) return std::nullopt;
+  if (!*changed) return state;
+  const auto position = reader.readHighCompressedVector({}, 0.002f);
+  const auto deflection = position ? reader.readHighCompressedVector({}, 0.002f) : std::nullopt;
+  if (!deflection) return std::nullopt;
+  state.present = true;
+  state.position = *position;
+  state.deflection = *deflection;
+  if (!member.springExtra) return state;
   const auto extra = reader.readBits(1);
-  if (!extra) return false;
-  return *extra != 1 || reader.skipBits(16);
+  if (!extra) return std::nullopt;
+  if (*extra == 1) {
+    const auto quantum = reader.readBits(16);
+    if (!quantum) return std::nullopt;
+    const float t = static_cast<float>(static_cast<double>(*quantum) / 65535.0);
+    double spin = static_cast<double>(t) + static_cast<double>(t) - 1.0;
+    if (!(std::fabs(spin) > 3.0518044e-05)) spin = 0.0;
+    state.wheelSpin = static_cast<float>(spin * 256.0);
+  }
+  return state;
 }
 
 std::optional<std::vector<SeatRotation>> readDescriptorMembers(
     BitReader& reader, std::span<const DescriptorMember> members, bool controlled,
-    std::vector<EngineNetState>* engines) {
+    std::vector<EngineNetState>* engines, std::vector<SpringNetState>* springs = nullptr) {
   std::vector<SeatRotation> rotations;
   for (const auto& member : members) {
     switch (member.kind) {
@@ -1618,9 +1633,12 @@ std::optional<std::vector<SeatRotation>> readDescriptorMembers(
         if (engines) engines->push_back(*engine);
         break;
       }
-      case DescriptorMember::Kind::Spring:
-        if (!skipSpringNetworkable(reader, member)) return std::nullopt;
+      case DescriptorMember::Kind::Spring: {
+        const auto spring = readSpringNetworkable(reader, member);
+        if (!spring) return std::nullopt;
+        if (springs) springs->push_back(*spring);
         break;
+      }
     }
   }
   return rotations;
@@ -1653,8 +1671,9 @@ std::optional<int> readArmorValue(BitReader& reader, const VehicleArmor& armor) 
 std::optional<std::vector<SeatRotation>> readTankTurret(
     BitReader& reader, unsigned mask, std::size_t end, bool controlled, const VehicleArmor& armor,
     unsigned bundles, std::span<const DescriptorMember> members,
-    std::vector<EngineNetState>* engines = nullptr) {
+    std::vector<EngineNetState>* engines = nullptr, std::vector<SpringNetState>* springs = nullptr) {
   if (engines) engines->clear();
+  if (springs) springs->clear();
   if (!skipVehiclePhysicsTail(reader, mask)) return std::nullopt;
   if ((mask & 0x10u) && !readArmorValue(reader, armor)) return std::nullopt;
   if ((mask & 0x400u) && !reader.skipBits(2)) return std::nullopt;
@@ -1674,17 +1693,20 @@ std::optional<std::vector<SeatRotation>> readTankTurret(
     // helicopter's rotors) still yields its bundles.
     static const bool traceControlled = std::getenv("OBF2_TRACE_MEMBERS") != nullptr;
     BitReader whole = reader;
-    auto all = readDescriptorMembers(whole, members, true, nullptr);
+    std::vector<SpringNetState> wholeSprings;
+    auto all = readDescriptorMembers(whole, members, true, nullptr, &wholeSprings);
     const auto sync = all ? whole.readBits(10) : std::nullopt;
     const bool ends = sync && whole.bitPosition() + *sync == end;
     if (traceControlled) {
       std::string kinds;
       for (const auto& member : members) kinds += "RESX"[static_cast<int>(member.kind)];
-      std::fprintf(stderr, "members %s controlled mask=0x%x read=%s %s\n", kinds.c_str(), mask,
-                   all ? "ok" : "fail", ends ? "END" : "MISS");
+      std::fprintf(stderr, "members %s controlled mask=0x%x read=%s %s springs moved %zu\n", kinds.c_str(),
+                   mask, all ? "ok" : "fail", ends ? "END" : "MISS",
+                   static_cast<std::size_t>(std::ranges::count_if(wholeSprings, &SpringNetState::present)));
     }
     if (ends) {
       reader = whole;
+      if (springs) *springs = std::move(wholeSprings);
       return all;
     }
     // Otherwise keep the leading rotational bundles, as before.
@@ -1695,14 +1717,24 @@ std::optional<std::vector<SeatRotation>> readTankTurret(
   }
   const auto start = reader;
   auto rotations = members.empty() ? readRotationalBundles(reader, bundles, controlled)
-                                   : readDescriptorMembers(reader, members, controlled, engines);
+                                   : readDescriptorMembers(reader, members, controlled, engines, springs);
   // A ghost record holds exactly the root group's networkables: a cut that
   // does not end on the record's last bit is not this layout. Then only the
   // leading rotational bundles are trusted, as before the cut was known.
   const bool cut = std::ranges::any_of(members, [](const DescriptorMember& member) {
     return member.kind != DescriptorMember::Kind::Rotational; });
+  static const bool traceRecords = std::getenv("OBF2_TRACE_MEMBERS") != nullptr;
+  if (traceRecords && cut) {
+    std::string kinds;
+    for (const auto& member : members) kinds += "RESX"[static_cast<int>(member.kind)];
+    std::size_t moved = 0;
+    if (springs) moved = static_cast<std::size_t>(std::ranges::count_if(*springs, &SpringNetState::present));
+    std::fprintf(stderr, "members %s record mask=0x%x read=%s at=%zu end=%zu springs moved %zu\n",
+                 kinds.c_str(), mask, rotations ? "ok" : "fail", reader.bitPosition(), end, moved);
+  }
   if (cut && (!rotations || reader.bitPosition() != end)) {
     if (engines) engines->clear();
+    if (springs) springs->clear();
     reader = start;
     const auto prefix = std::ranges::find_if(members, [](const DescriptorMember& member) {
       return member.kind != DescriptorMember::Kind::Rotational; });
@@ -1758,26 +1790,32 @@ std::optional<int> readVehicleHealth(std::span<const std::byte> packet,
 
 std::optional<std::vector<SeatRotation>> readTankTurretRotations(
     std::span<const std::byte> packet, const GhostRecord& record, const VehicleArmor& armor,
-    unsigned bundles, std::span<const DescriptorMember> members, std::vector<EngineNetState>* engines) {
+    unsigned bundles, std::span<const DescriptorMember> members, std::vector<EngineNetState>* engines,
+    std::vector<SpringNetState>* springs) {
   if (engines) engines->clear();
+  if (springs) springs->clear();
   BitReader reader(packet);
   if (!record.readBits || !reader.skipBits(record.payloadStart + record.readBits)) return std::nullopt;
   auto rotations = readTankTurret(reader, record.stateMask, record.payloadStart + record.payloadBits, false, armor,
-                                  bundles, members, engines);
+                                  bundles, members, engines, springs);
   if (!rotations && engines) engines->clear();
+  if (!rotations && springs) springs->clear();
   return rotations;
 }
 
 std::optional<std::vector<SeatRotation>> readTankTurretRotations(
     std::span<const std::byte> packet, const ControlObjectState& control, const VehicleArmor& armor,
-    std::optional<TankWeaponState>* weapons, unsigned bundles, std::span<const DescriptorMember> members) {
+    std::optional<TankWeaponState>* weapons, unsigned bundles, std::span<const DescriptorMember> members,
+    std::vector<SpringNetState>* springs) {
   if (weapons) weapons->reset();
+  if (springs) springs->clear();
   if (control.isSoldier || !control.stateStart || control.stateEnd > packet.size() * 8) return std::nullopt;
   BitReader reader(packet);
   if (!reader.skipBits(control.stateStart)) return std::nullopt;
   const auto head = readSimpleObjectHead(reader, control.compressionReference, true, true);
   if (!head) return std::nullopt;
-  const auto rotations = readTankTurret(reader, head->mask, control.stateEnd, true, armor, bundles, members);
+  const auto rotations = readTankTurret(reader, head->mask, control.stateEnd, true, armor, bundles, members,
+                                        nullptr, springs);
   if (rotations && weapons) {
     *weapons = readTankWeapons(packet, reader.bitPosition(), control.stateEnd);
     // Another vehicle's slots, when the whole cut ended and `reader` stands at

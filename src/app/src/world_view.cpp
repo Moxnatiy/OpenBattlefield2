@@ -699,6 +699,11 @@ const gfx::GpuMesh* WorldView::uploadVehicleParts(mesh::RenderMesh mesh, const s
     std::vector<TurretJoint> joints;
     std::optional<SteeringJoint> steering;
     bool spring = false;
+    // A wheel's Spring: its index among the Spring members of the root
+    // group's descriptor (the order `WorldView::vehicleSprings` keeps), its
+    // parent's rest transform and its own rest origin, both from the root.
+    int springIndex = -1;
+    Mat4 springParent = Mat4::identity();
   };
   std::vector<MovingPart> parts;
   std::vector<std::pair<const game::PartPlacement*, std::vector<TurretJoint>>> guns;
@@ -708,6 +713,14 @@ const gfx::GpuMesh* WorldView::uploadVehicleParts(mesh::RenderMesh mesh, const s
   // Each bundle with the objects that share its networkable (BF2.exe
   // 0x6aaa10): FAAV nav_LF turns with nav_RF, M1A2 Barrel_Base with Hud_Spring.
   std::array<std::vector<std::vector<std::string>>, 8> turretBundles;
+  // The Spring members of the root group, in the order its records carry them
+  // (SpringNetworkable, docs/functions/network-events.md).
+  std::vector<std::string> springMembers;
+  for (const auto& member : game::vehicleDescriptorMembers(*registry_, name, 0)) {
+    if (member.kind == game::DescriptorMember::Kind::Spring) {
+      springMembers.push_back(normalizeAssetPath(member.templateName));
+    }
+  }
   for (unsigned seat = 0; seat < turretBundles.size(); ++seat) {
     turretBundles[seat] = game::vehicleTurretBundleObjects(*registry_, name, seat);
   }
@@ -783,9 +796,12 @@ const gfx::GpuMesh* WorldView::uploadVehicleParts(mesh::RenderMesh mesh, const s
       // every land vehicle's .tweak), turning about its own x.
       auto axle = normalize(transformDirection(part.transform, {1, 0, 0}));
       if (axle.x < 0.0f) axle = axle * -1.0f;
+      const auto member = std::ranges::find(springMembers, key);
       parts.push_back({part.geometryPart, transformPoint(part.transform, {}), axle, {},
                        steeringAncestry.empty() ? std::nullopt : std::optional(steeringAncestry.back().second),
-                       true});
+                       true,
+                       member == springMembers.end() ? -1 : static_cast<int>(member - springMembers.begin()),
+                       parentRest});
     } else if (part.geometryPart >= 0 && !steeringAncestry.empty() &&
                steeringAncestry.back().first == part.depth) {
       parts.push_back({part.geometryPart, {}, {}, {}, steeringAncestry.back().second, false});
@@ -900,7 +916,7 @@ const gfx::GpuMesh* WorldView::uploadVehicleParts(mesh::RenderMesh mesh, const s
       // A tire under 0.15 m is held at 0.15 m, so a degenerate one does not
       // spin wildly: ours, **not measured**.
       visuals.wheels.push_back({gpu, part.pivot, part.axle, std::max(radius, 0.15f),
-                                part.steering, std::move(contacts)});
+                                part.steering, std::move(contacts), part.springIndex, part.springParent});
       if (part.steering) {
         visuals.steeringRange = std::max(visuals.steeringRange,
             std::max(std::abs(part.steering->minRotation.x), std::abs(part.steering->maxRotation.x)));
@@ -1013,19 +1029,31 @@ void WorldView::drawVehicle(const gfx::GpuMesh& model, std::uint16_t id, const M
   motion.model = &model;
   motion.frame = frame;
 
+  const auto* springs = remote_->world.vehicleSprings(id);
   for (const auto& wheel : visuals.wheels) {
-    const Mat4 mounted = wheel.steering
+    Mat4 mounted = wheel.steering
         ? transform * steeringTransform(*wheel.steering, motion.steering, id) : transform;
+    // The suspension: the wheel's Spring where its last record put it in its
+    // parent (`setRelativePosition`, SpringNetworkable::setNetUpdate Linux
+    // 0x5e0080), against where the template stands it.
+    const net::bf2::WorldView::VehicleSpring* spring = springs && wheel.springIndex >= 0 &&
+            static_cast<std::size_t>(wheel.springIndex) < springs->size() &&
+            (*springs)[static_cast<std::size_t>(wheel.springIndex)].known
+        ? &(*springs)[static_cast<std::size_t>(wheel.springIndex)] : nullptr;
+    if (spring) {
+      mounted = mounted * translation(transformPoint(wheel.springParent, spring->position) - wheel.pivot);
+      ++springFrames_;
+    }
     // Rolled by the distance the hull covered over the tire's radius.
     const float half = std::remainder(motion.distance / wheel.radius, 2 * std::numbers::pi_v<float>) * 0.5f;
     const float sine = std::sin(half);
     const Mat4 spin = rotationFromQuaternion({wheel.axle.x * sine, wheel.axle.y * sine,
                                               wheel.axle.z * sine, std::cos(half)});
     const Mat4 rolling = mounted * translation(wheel.pivot) * spin * translation(wheel.pivot * -1.0f);
-    // The wheel lifted out of the terrain where its tread would sink into it:
-    // ours, not the engine's suspension (the Spring's own travel is not read).
+    // Until its Spring's first record: the wheel lifted out of the terrain
+    // where its tread would sink into it — ours, not the engine's.
     float lift = 0.0f;
-    if (remote_->terrain) {
+    if (remote_->terrain && !spring) {
       for (const auto& vertex : wheel.contactVertices) {
         const auto point = transformPoint(rolling, vertex);
         lift = std::max(lift, remote_->terrain->groundHeightAt(point) - point.y);
@@ -1917,6 +1945,9 @@ void WorldView::report() const {
   }
   std::printf("  combat: grenade detonations shown %d, scorches %d, other soldiers' rounds heard %d\n",
               detonationsShown_, scorches_.count(), gunSoundsStarted_);
+  // The suspension's measure: spring records applied, and wheel frames drawn on them.
+  std::printf("  springs: %zu updates applied, %d wheel frames drawn on their spring\n",
+              remote_->world.springUpdates(), springFrames_);
   if (bodyFrames_ > 0) {
     std::printf("  other soldiers' round messages sent to their weapons: %d\n", firedAnimations_);
     std::printf("  ragdoll bodies: %d frames drawn, %d with a particle through a face\n",

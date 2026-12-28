@@ -2094,6 +2094,33 @@ the object at +0x90 answers vtbl+0x100 & 8; that second slot is **not named**.
   0x100. The only other code that makes the call is `PhysicsSpring::updatePhysics`
   (0x638c60).
 
+28 December: the spring's fields are **read** now, not skipped
+(`readSpringNetworkable`, `SpringNetState`), and the world keeps each vehicle's
+springs (`WorldView::vehicleSprings`); a wheel whose spring has a record is
+drawn at that position in its parent (`app/world_view`, the wheel loop). What
+the fields are, from OpenBF2's `SpringNetworkable` and `PhysicsSpring`, checked
+against the Linux symbols:
+
+| field | what it is |
+|---|---|
+| the bit | set by `updateStateMask` (0x5dfe80) only when the spring object's translation (relative to its parent, absolute without one) differs from the previous record's by more than 1.1920929e-7 |
+| vector 1 | that translation; the client applies it at once with `setRelativePosition` when `globalUseSpringFix` (Linux 0xf6793c, 1) — `predict` is empty |
+| vector 2 | the `PhysicsSpring`'s deflection (the node's +0x25c vector above): anchor − wheel, in world axes; the client copies it into its own spring |
+| the extra 16 bits | the wheel's spin (2t/65535 − 1) × 256, applied at once |
+
+**Measured: the bit never comes.** On the live Karkand server, 1415 records of
+the Humvee/Vodnik layout (`RERSSSS`) in one run and ~400 in another, 706 of
+them with the hull moving (mask 0xb), every cut ending on the record's last
+bit — and not one spring with its bit set (`OBF2_TRACE_MEMBERS=1`, "springs
+moved"). The reason is in `PhysicsSpring::updatePhysics` (Linux 0x638c30):
+every tick it measures the deflection and then puts the wheel back at its rest
+relation (`setRelativeTransformation` with the relation's translation), so at
+`updateStateMask` the translation is always the same. The suspension a client
+shows is therefore its **own** wheel physics — the client's copy of
+`updatePhysics` and whatever pushes the wheel out of the ground between ticks
+— and that is **not reversed**. Until a record comes, our wheel is lifted out
+of the terrain by its tread (ours, marked so in the code).
+
 Per-vehicle layouts, from `object_info <mod> --descriptor <vehicle>` (bits
 with every mask clear: rotational 7, engine 11, spring 1):
 

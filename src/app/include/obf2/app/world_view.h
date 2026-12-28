@@ -357,6 +357,11 @@ class WorldView {
     float radius;
     std::optional<SteeringJoint> steering;
     std::vector<Vec3f> contactVertices;
+    // The wheel's Spring among the root group's Spring members (-1: none),
+    // and its parent's rest transform from the root: the networked position
+    // is in that parent (SpringNetworkable::setNetUpdate, Linux 0x5e0080).
+    int springIndex = -1;
+    Mat4 springParent = Mat4::identity();
   };
   using TurretJoint = game::VehicleSeatJoint;
   struct TurretPiece {
@@ -494,6 +499,7 @@ class WorldView {
   // Frames a body was drawn, and of them those with a particle a face separates
   // from the body's centre — through a wall.
   int bodyFrames_ = 0;
+  int springFrames_ = 0;
   int bodyFramesThroughFace_ = 0;
 };
 
