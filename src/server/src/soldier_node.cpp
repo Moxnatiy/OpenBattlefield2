@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace obf2::server {
 namespace {
@@ -156,10 +157,24 @@ void soldierVsMeshes(BodyState& body, const Vec3f& previous, const PhysicsConsta
     collision.sphereContacts(from, d + back, radius, contacts);
   }
 
+  // The contact's material (`checkSoldierVsMesh`, OpenBF2 SoldierResponse.cpp;
+  // PE 0x6f44a0): every contact with an object hands `internalImpulseOn` that
+  // object's first result's material (`materials[0]`, whatever the contact) beside
+  // the soldier's own, and the last call sets the means the friction uses. The
+  // terrain's, tested after the objects, overrides them. Ours: the face's global
+  // material (`mapMaterial`); a face its template does not map leaves the material
+  // as it was — what the engine's query returns for one is not established. Our
+  // contacts come sphere by sphere rather than object by object, so "the last
+  // object" is the last one in our list (not established against the engine's
+  // order).
+  std::map<std::uint32_t, std::optional<std::uint16_t>> firstMaterial;
+  for (const MeshContact& contact : contacts) firstMaterial.try_emplace(contact.object, contact.worldMaterial);
+
   // 0x6f4d78..: every contact with a depth under zero.
   const float feetBelow = previous.y + radius + physics.feetLevel;
   for (const MeshContact& contact : contacts) {
     if (!(contact.depth < 0.0f)) continue;
+    if (const auto& material = firstMaterial[contact.object]) body.contactMaterial = *material;
     // A static object moves not at all: the relative speed is the soldier's own.
     const bool feet = contact.point.y < feetBelow;
     soldierImpulse(body, contact.depth, contact.normal, feet);
