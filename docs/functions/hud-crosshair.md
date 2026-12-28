@@ -315,12 +315,33 @@ resolved down the tree by `Builder::finish` and read in `buildNode`
 (`testColorEffectColoursTheSubtree`); `--hud-rects` prints each piece's tint,
 and on the live server the M4's four ticks carry (1, 1, 0, 1).
 
+## Which group: `getGuiIndex(flag)`
+
+`HudVehicleInformation::updateGuiIndex` (0x78b340) asks the weapon's HUD
+component `getGuiIndex(flag)` (Linux 0x822e620; the reading is OpenBF2's, by its
+addresses). The flag is the HUD's +0x244 (the control object's `getIsSprinting`)
+or not its +0x2ac (the soldier's `getCanFireWeapon`), both refreshed at 0x78d047.
+
+1. the flag up and the template's `disableOnSprint` → 0 (no group);
+2. `altGuiIndex` -1 → `guiIndex`;
+3. `switchGuiOnCamera` → the alternative while the active camera is the weapon's
+   (`getChangeCameraId`) or a projectile's (not modelled: no handheld weapon sets it);
+4. otherwise the alternative while the weapon is zoomed (`getZoom`).
+
+`DefaultZoomComp` posts `ECHud 31` on each zoom change of a weapon with an
+alternative, so the group follows the zoom at once. In the data most rifles have
+`altGuiIndex 52` — a group without ticks — and `disableOnSprint 1`; the bolt-action
+snipers have the alternative but no `disableOnSprint`. Ours:
+`game::weaponGuiIndex`, fed each frame from the zoom, our sprint flag and the two
+fire delays. Live (the local rig, M16): the ticks stand unzoomed and are gone
+through the iron sight.
+
 Not done:
 
 * `getFireState` itself: the fire state is taken as "the trigger held on a
   weapon that can fire" (inferred); a round's `postFire` and our own pose (the
   prediction's, corrected by the server's 0x20) are in. Live: a burst widens the
   ticks, crouching narrows them;
-* the jump's vetoes, `altGuiIndex`, and unlocked weapons (`ItemContainer`) — a
+* the jump's vetoes, the weapon's own "hidden" flag (`getFlags() & 1`), and unlocked weapons (`ItemContainer`) — a
   kit's slot is its plain child's;
 * `--hosted` has no crosshair: our own server does not run the weapon.

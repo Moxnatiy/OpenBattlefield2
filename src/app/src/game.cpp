@@ -1758,6 +1758,10 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
                                (fire & 2u) != 0, (fire & 1u) != 0);
             crosshairAction = number;
           }
+          // The HUD's flag (0x78d047): the control object's `getIsSprinting`, or
+          // not the soldier's `getCanFireWeapon` (Linux 0x550f20: both delays out).
+          const bool cannotFire = remote->body.fireDelay > 0.0f || remote->body.fireFromProneDelay > 0.0f;
+          crosshair.setGuiState(firstPersonView.zoom().zoomed(), remote->sprint.sprinting || cannotFire);
           std::map<std::string, float> shown;
           crosshair.apply(shown);
           if (shown != crosshairShown) {
