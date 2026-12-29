@@ -1597,9 +1597,9 @@ void WorldView::collect(std::vector<gfx::MeshRenderer::DrawItem>& out, int frame
                                found->second.placed.kind == level::PlacedAt::Kind::Static;
       // A static placement is skipped: the level draws it already.
       if (knownStatic) continue;
-      // The distance to the object's origin picks its LOD, as the static draw
-      // measures it; the bundled draw's distance (+0x264, 0x101050c0) is
-      // filled elsewhere and not traced.
+      // The distance to the object's origin picks its LOD: the bundled draw's
+      // +0x264 is the length of the object's position less the camera's
+      // (`RendDX9.dll` 0x10105550, right before it calls 0x101050c0).
       if (const gfx::GpuMesh* vehicle = vehicleMesh(id, object, length(drawAt - eye))) {
         // The rotation is the object's own from its record (bit 0x1, a
         // quaternion — docs/functions/network-events.md), and the spawner's until
