@@ -34,7 +34,7 @@ leafy `_le`.
 | distances (static) | `GeometryTemplate.setSubGeometryLodDistance` (pre-load setter 0x10119740; a new geometry fills earlier slots with 25 · (j+1)), else running 25 m steps from (skip+1) · 25 (0x10119a80). Quirk: slot i reads the given value at skip + i, while the running total adds the given value at i. |
 | distances (bundled) | The same rule, in 50 m steps from (skip+1) · 50 (0x100ea5f0) |
 | base | The first loaded LOD's box radius about its centre: 0x100fc630 copies LOD +0x20, which 0x101c6570 computes. |
-| d | Static: the object's distance from the camera. The bundled draw's own distance (+0x264) is filled elsewhere and not traced; the port uses the origin distance for both. |
+| d | The object's distance from the camera. The bundled draw's +0x264 is set by 0x10105550 just before it calls 0x101050c0: the length of the object's matrix position less the camera's (camera +0x30). It is also copied to +0x254. |
 | factor | camera +0x20 (vtable 0x1021c968, slot +0x2c = 0x101c2ca0) |
 | the skinned switch | not traced; skinned meshes keep one LOD |
 
@@ -86,3 +86,25 @@ set (0x100fe618), and 0x1000fb50 sets that byte from the terrain quality:
   report reads 0 / 3853 / 15698 / 44385 for LODs 0–3.
 * No frame of the original switching a vehicle's LOD has been taken to
   compare against.
+
+## Why a vehicle's wheels turn angular (29 December)
+
+The LAV-25's exterior is geometry 1. Its LODs and switch distances are:
+
+| LOD | triangles | switches to the next at |
+|---|---|---|
+| 0 | 6510 | 15 m |
+| 1 | 3390 | 30 m |
+| 2 | 1491 | 95 m |
+| 3 | 251 | — |
+
+The distances come from `USAPC_LAV25.tweak` (`setSubGeometryLodDistance 1 0 15` / `1 1 30` / `1 2 95`). LOD 0 has round wheels; LODs 2 and 3 have octagonal ones, as `--object usapc_lav25 --geom 1 --lod N` shows. With the box radius of 3.76 m, the switch to LOD 1 happens at:
+
+- 15.8 m at medium (scale 0.8), the threshold being 0.8 · 15 + 3.76;
+- 18.8 m at high (scale 1).
+
+**The default quality.** With no profile, the original sets all eight video qualities to 2, which is medium (`VideoSettings` defaults, `BF2.exe` 0x4b2600: 0x4b2614..0x4b263e). Ours match.
+
+**Bug fixed.** A level run without the loading screen never read the player's profile, so every quality stayed at its default whatever `Video.con` said. This covered every `--connect` run. It now boots the engine, and so the profile, like the menu path does.
+
+**Measured.** On `--connect` with a profile that sets quality 3, the bundled scale is 1.00 (it had been 0.80).

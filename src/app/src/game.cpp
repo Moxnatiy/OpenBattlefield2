@@ -169,6 +169,14 @@ int runSession(const Args& args, obf2::FileSystem& files, Args* next, RemoteWorl
     if (render.device && render.renderer) {
       loadingScreen.open(files, engine, args.levelName, args.loadingMode, args.loadingSize);
     }
+  } else if (!args.levelName.empty()) {
+    // Without the loading screen the level still runs on the player's own
+    // settings: the engine reads the profile before any level
+    // (`loadCurrentProfile` 0x4ab1d0, Video.con 0x4ab361 / 0x4ab686). Without
+    // it every quality stayed at the defaults of 0x4b2600 (2, medium) whatever
+    // the profile said — the geometry quality picks the LOD distances.
+    engine.boot(files, args.modDir, homeDir);
+    engine.skipAllMovies();
   }
   // One phase of our load done and the next begun. The parts are our loader's,
   // each weighted 1 — not the engine's parts (engine/load_stat.h).
